@@ -285,6 +285,23 @@ Both values are required; limits may only increase, and they must admit the pend
 
 Each `run` returns a derived `plan` with node ID, label, type, visits and status: `doing`, `paused`, `blocked`, `done`, `todo`, or `skipped`. An unsealed passing draft remains pending work. Branches no longer reachable are marked skipped. The plan is derived from the graph and execution ledger, shown in text output and HTML reports, and never persisted as a second writable todo list.
 
+## Independent second opinions
+
+When the user asks for independent review or a second opinion, add an explicit
+judge gate before acceptance. Use the same gate for hard-to-reverse changes
+when an independent reviewer is available. Give a fresh reviewer with a
+different provider's model, where available and permitted, the original brief,
+the acceptance criteria, and the actual artifact and evidence. Ask for the
+reviewer's own verdict and concrete observations before sharing the
+implementer's verdict.
+
+Record the reviewer and model when known, the reviewed revision or artifact,
+the checks they performed, and any unresolved findings. A material finding
+routes back to repair and fresh review. If the required reviewer cannot run,
+record the blocker and report the independent review as pending. Re-running
+checks or comparing artifacts yourself is useful evidence, and does not
+satisfy a request for an independent reviewer.
+
 ## Execution loop
 
 Start with `run` and embed its returned SVG. Use `doctor` separately when authoring or diagnosing a definition.

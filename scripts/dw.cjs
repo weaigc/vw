@@ -3028,7 +3028,7 @@ var require_package = __commonJS({
   "package.json"(exports2, module2) {
     module2.exports = {
       name: "@byted/dynamic-workflow",
-      version: "3.0.1",
+      version: "3.0.2",
       description: "Dynamic workflow engine driven by typed Mermaid flowcharts",
       main: "dist/index.js",
       types: "dist/index.d.ts",
@@ -3147,6 +3147,14 @@ Phrase each criterion so that breaking the visible behavior fails it and an
 internal rewrite preserving behavior still passes. For example, retry a failed
 parallel subtask through the CLI and check which subtask was dispatched again
 and which accepted results were retained.
+
+If the user requests an independent review or second opinion, add a judge gate
+before acceptance, with branches for approval and repair. For hard-to-reverse
+changes, add this gate when an independent reviewer is available. Use a fresh
+reviewer and a different provider's model where available and permitted. Send
+the original brief, acceptance criteria, and actual artifact and evidence.
+Record the reviewer, revision, observations, and unresolved findings. If a
+required review cannot run, record it as pending rather than reporting approval.
 
 Translate the selected evidence into named Acceptance items on the nodes that
 produce it. Use Checks for properties the engine can actually verify. A saved
