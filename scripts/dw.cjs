@@ -7766,7 +7766,7 @@ async function writeFlowImage(workflow, display) {
   }, { format: "svg", engine: "dot" });
   const directory = await (0, import_promises.mkdtemp)((0, import_path.join)((0, import_os.tmpdir)(), "dynamic-workflow-image-"));
   const imagePath = (0, import_path.join)(directory, "workflow.svg");
-  await (0, import_promises.writeFile)(imagePath, svg.slice(svg.indexOf("<svg")), "utf8");
+  await (0, import_promises.writeFile)(imagePath, centerNodeLabels(svg.slice(svg.indexOf("<svg"))), "utf8");
   return imagePath;
 }
 var graphemes = new Intl.Segmenter(void 0, { granularity: "grapheme" });
@@ -7776,26 +7776,59 @@ function estimatedAdvance(segment) {
   if (/^[MW@%wm]$/.test(segment)) return 13;
   if (/^[A-Z]$/.test(segment)) return 10;
   if (/^[\x21-\x7e·]$/.test(segment)) return 8;
-  return 17;
+  return new RegExp("\\p{Script=Han}|\\p{Script=Hiragana}|\\p{Script=Katakana}|\\p{Script=Hangul}", "u").test(segment) ? 15 : 17;
 }
 function graphLabel(text) {
   const rows = [];
   let line = "";
   let width = 0;
-  function flush() {
-    const escaped = line.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\\/g, "&#92;");
-    rows.push(`<TR><TD ALIGN="LEFT" WIDTH="${/[^\x20-\x7e·]/u.test(line) ? width + 2 : 0}">${escaped}</TD></TR>`);
-    line = "";
-    width = 0;
+  function flush(value) {
+    const trimmed = value.trim();
+    const escaped = trimmed.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\\/g, "&#92;");
+    const minimum = /[^\x20-\x7e·]/u.test(trimmed) ? measure(trimmed) + 2 : 0;
+    rows.push(`<TR><TD WIDTH="${minimum}">${escaped}</TD></TR>`);
   }
-  for (const { segment } of graphemes.segment(text.replace(/[\r\n\t]/g, " "))) {
-    const advance = estimatedAdvance(segment);
-    if (width + advance > 250 && line) flush();
+  const normalized = text.replace(/\s+/gu, " ").trim();
+  const status = normalized.match(/ · \S+$/u)?.[0] ?? "";
+  const label2 = normalized.slice(0, normalized.length - status.length);
+  const segments = Array.from(
+    graphemes.segment(label2),
+    ({ segment }) => segment
+  );
+  if (status && segments.length) segments[segments.length - 1] += status;
+  const total = measure(normalized);
+  const maxWidth = label2.includes(" ") || total <= 250 ? 250 : Math.min(250, Math.ceil(total / Math.ceil(total / 250)) + 15);
+  for (const segment of segments) {
+    const advance = measure(segment);
+    if (width + advance > maxWidth && line) {
+      const breakAt = line.lastIndexOf(" ");
+      const wordBreak = segment !== " " && breakAt >= 0 && !/[^\x20-\x7e]/u.test(line.slice(breakAt + 1) + segment);
+      flush(wordBreak ? line.slice(0, breakAt) : line);
+      line = wordBreak ? line.slice(breakAt + 1) : "";
+      width = measure(line);
+    }
+    if (!line && segment === " ") continue;
     line += segment;
     width += advance;
   }
-  flush();
+  flush(line);
   return { html: `<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="0">${rows.join("")}</TABLE>` };
+}
+function measure(text) {
+  return Array.from(graphemes.segment(text), ({ segment }) => estimatedAdvance(segment)).reduce((total, advance) => total + advance, 0);
+}
+function centerNodeLabels(svg) {
+  return svg.replace(/<g\b[^>]*class="node"[^>]*>[\s\S]*?<\/g>/g, (node) => {
+    const shape = node.match(/<(?:path|polygon)\b[^>]*\b(?:d|points)="([^"]+)"/);
+    if (!shape) return node;
+    const xs = Array.from(shape[1].matchAll(/(-?\d+(?:\.\d+)?),-?\d+(?:\.\d+)?/g), (match) => Number(match[1]));
+    if (!xs.length) return node;
+    const center = (Math.min(...xs) + Math.max(...xs)) / 2;
+    return node.replace(
+      /(<text\b[^>]*?)text-anchor="start" x="[^"]+"/g,
+      `$1text-anchor="middle" x="${center}"`
+    );
+  });
 }
 
 // src/commands/run.ts
