@@ -3212,7 +3212,7 @@ Produce ONE \`.md\` file with exactly this structure:
 
 ## After authoring
 
-For authorized execution, start with \`run <file.md> --json\`, embed the returned SVG from \`imagePath\`, and handle the returned step. For authoring-only work, validate with \`doctor\` and preview with \`status <file.md> --image --json\`.
+For authorized execution, start with \`run <file.md> --json\` in its own tool call. Send a user-visible update embedding the returned SVG from \`imagePath\` before starting or delegating the first step. For authoring-only work, validate with \`doctor\` and preview with \`status <file.md> --image --json\`.
 
 Now author the workflow.md for the request above.`;
 }

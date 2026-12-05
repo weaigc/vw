@@ -72,8 +72,9 @@ verification requirements.
 
 For authorized execution, start directly with `run workflow.md --json`. This
 validates the definition, enters the first actionable step, and returns its
-prompt or choices together with `imagePath`. Embed that SVG and act on the
-returned step. For authoring-only previews, use `status workflow.md --image --json`.
+prompt or choices together with `imagePath`. Run initialization in its own tool
+call. Once it returns, send a user-visible update embedding the generated SVG
+before any tool call that starts or delegates the first step. For authoring-only previews, use `status workflow.md --image --json`.
 After subsequent advances or submissions, use `status <session-id> --image --json`
 when refreshing the image.
 If the host cannot show SVG images, provide the generated image file and show
@@ -291,7 +292,7 @@ Start with `run` and embed its returned SVG. Use `doctor` separately when author
 ```
 1. Optional: doctor workflow.md  # diagnose or write workflowId
 2. run workflow.md --json      # → { sessionId, stateFile, output.type, output.prompt, output.attemptId }
-3. Dispatch output.prompt to a sub-agent (thinking level = output.thinking)
+3. Show imagePath in a user-visible update before executing output.prompt.
 4. submit --session <id> --attempt <id> --summary "..." \
            --artifact /abs/file --verify 'grep:["-c","pattern","/abs/file"]:{"expected_min":1}' \
            --verdict pass --evidence "..." [--context '{"key":"val"}']
