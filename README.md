@@ -9,13 +9,13 @@
 通过 skills.sh 的官方 CLI 安装（按提示选择目标 agent）：
 
 ```bash
-npx skills add weaigc/dynamic-workflow --skill vw
+npx skills add weaigc/vw --skill vw
 ```
 
 安装器的 Node.js 版本要求以 skills CLI 为准；skill 引擎本身支持 Node.js 18+。也可以将本仓库完整放入你的 agent 支持的 skills 目录，保持目录名为 `vw`：
 
 ```bash
-git clone https://github.com/weaigc/dynamic-workflow.git <你的skills目录>/vw
+git clone https://github.com/weaigc/vw.git <你的skills目录>/vw
 ```
 
 入口是 `SKILL.md`，运行脚本是 `scripts/dw.cjs`。请保留这两个文件的相对位置。
