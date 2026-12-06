@@ -114,12 +114,20 @@ try {
 
   const parallel = workflow('parallel', graph.replace(':::exec', ':::exec-parallel'), '## WORK\n<!-- parallel: 2 -->\nDo work.\n');
   r = call(['run', parallel]);
+  const parallelSvg = fs.readFileSync(r.imagePath, 'utf8');
+  assert.match(parallelSvg, /子任务 1 · 🔄/);
+  assert.match(parallelSvg, /子任务 2 · 🔄/);
+  assert.match(parallelSvg, /汇合 · ⏳/);
+  assert.match(r.display.mermaid, /N1 --> N1_task1[\s\S]*N1_task1 --> N1_join/);
+  assert.match(r.display.mermaid, /N1 --> N1_task2[\s\S]*N1_task2 --> N1_join/);
+  assert.match(r.display.mermaid, /N1_join --> N2/);
   submit(r, 'pass', r.output.parallelSlots[0].attemptId);
   assert.equal(status(call(['status', r.sessionId]).display, 'WORK'), 'doing');
   submit(r, 'fail', r.output.parallelSlots[1].attemptId);
   assert.equal(status(call(['status', r.sessionId]).display, 'WORK'), 'failed');
   r = advance(r);
   assert.equal(status(r.display, 'WORK'), 'doing');
+  assert.deepEqual(r.display.nodes.find(node => node.id === 'WORK').subtasks, ['done', 'doing']);
   for (const slot of r.output.parallelSlots) submit(r, 'pass', slot.attemptId);
   r = advance(r);
   assert.equal(status(r.display, 'WORK'), 'done');

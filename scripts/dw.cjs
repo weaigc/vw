@@ -3028,7 +3028,7 @@ var require_package = __commonJS({
   "package.json"(exports2, module2) {
     module2.exports = {
       name: "@byted/dynamic-workflow",
-      version: "3.0.4",
+      version: "3.0.5",
       description: "Dynamic workflow engine driven by typed Mermaid flowcharts",
       main: "dist/index.js",
       types: "dist/index.d.ts",
@@ -4687,25 +4687,27 @@ function deriveFlowDisplay(wf, state) {
   }));
   const nodes = plan.map((item) => {
     let status = item.status;
-    if (state && status !== "done" && (item.type === "exec" || item.type === "exec-parallel")) {
-      const attempts = state.execution.attempts.filter((a) => a.nodeId === item.id);
-      const latest = item.type === "exec-parallel" ? Array.from({ length: wf.nodes.get(item.id)?.parallelCount ?? 2 }, (_, slot) => attempts.filter((a) => a.parallelSlot === slot).at(-1)) : [attempts.at(-1)];
-      if (latest.some((a) => a?.status === "failed" || a?.acceptance?.verdict === "fail")) status = "failed";
-    }
-    return { id: item.id, status };
+    const attempts = state?.execution.attempts.filter((attempt) => attempt.nodeId === item.id) ?? [];
+    const subtasks = item.type === "exec-parallel" ? Array.from({ length: wf.nodes.get(item.id)?.parallelCount ?? 2 }, (_, slot) => {
+      if (status === "skipped" || status === "done") return status;
+      const latest2 = attempts.filter((attempt) => attempt.parallelSlot === slot).at(-1);
+      if (!latest2) return "todo";
+      if (latest2.status === "failed" || latest2.acceptance?.verdict === "fail") return "failed";
+      return latest2.sealed && latest2.status === "completed" ? "done" : "doing";
+    }) : void 0;
+    const latest = attempts.at(-1);
+    if (status !== "done" && status !== "skipped" && (subtasks ? subtasks.includes("failed") : latest?.status === "failed" || latest?.acceptance?.verdict === "fail")) status = "failed";
+    return subtasks ? { id: item.id, status, subtasks } : { id: item.id, status };
   });
-  const aliases = new Map(nodes.map((node, index) => [node.id, `N${index}`]));
+  const graph = flowGraph(wf, nodes);
   const lines = ["flowchart TD"];
-  for (const [index, item] of plan.entries()) {
-    const status = nodes[index].status;
-    const text = label(`${item.label} \xB7 ${displayStyles[status].label}`);
-    const shape = item.type === "judge" || item.type === "human" ? `{"${text}"}` : `["${text}"]`;
-    lines.push(`    ${aliases.get(item.id)}${shape}:::dw_${status}`);
+  for (const node of graph.nodes) {
+    const text = label(`${node.label} \xB7 ${displayStyles[node.status].label}`);
+    const shape = node.decision ? `{"${text}"}` : `["${text}"]`;
+    lines.push(`    ${node.id}${shape}:::dw_${node.status}`);
   }
-  for (const edge of wf.edges) {
-    const from = aliases.get(edge.from), to = aliases.get(edge.to);
-    if (!from || !to) continue;
-    lines.push(edge.label ? `    ${from} -->|"${label(edge.label)}"| ${to}` : `    ${from} --> ${to}`);
+  for (const { from, to, label: edgeLabel } of graph.edges) {
+    lines.push(edgeLabel ? `    ${from} -->|"${label(edgeLabel)}"| ${to}` : `    ${from} --> ${to}`);
   }
   for (const [status, style] of Object.entries(displayStyles)) {
     lines.push(`    classDef dw_${status} fill:${style.fill},stroke:${style.stroke},color:${style.color}`);
@@ -4728,6 +4730,40 @@ ${mermaid}
 
 ${legend}`;
   return { format: "mermaid", phase, mermaid, legend, markdown, nodes };
+}
+function flowGraph(wf, displayNodes) {
+  const nodes = [];
+  const edges = [];
+  const entries = /* @__PURE__ */ new Map();
+  const exits = /* @__PURE__ */ new Map();
+  for (const [index, item] of displayNodes.entries()) {
+    const node = wf.nodes.get(item.id);
+    const entry = `N${index}`;
+    entries.set(item.id, entry);
+    nodes.push({
+      id: entry,
+      label: node.label,
+      status: item.status,
+      decision: node.type === "judge" || node.type === "human"
+    });
+    if (!item.subtasks) {
+      exits.set(item.id, entry);
+      continue;
+    }
+    const join4 = `${entry}_join`;
+    exits.set(item.id, join4);
+    for (const [slot, status] of item.subtasks.entries()) {
+      const id = `${entry}_task${slot + 1}`;
+      nodes.push({ id, label: `\u5B50\u4EFB\u52A1 ${slot + 1}`, status, decision: false });
+      edges.push({ from: entry, to: id }, { from: id, to: join4 });
+    }
+    const joinStatus = item.status === "done" || item.status === "skipped" ? item.status : "todo";
+    nodes.push({ id: join4, label: "\u6C47\u5408", status: joinStatus, decision: false });
+  }
+  for (const edge of wf.edges) {
+    edges.push({ from: exits.get(edge.from), to: entries.get(edge.to), label: edge.label });
+  }
+  return { nodes, edges };
 }
 
 // src/engine/image.ts
@@ -7743,24 +7779,23 @@ function instance() {
 
 // src/engine/image.ts
 async function writeFlowImage(workflow, display) {
-  const aliases = new Map(display.nodes.map(({ id }, index) => [id, `n${index}`]));
-  const nodes = display.nodes.map(({ id, status }, index) => {
-    const node = workflow.nodes.get(id);
-    const style = displayStyles[status];
+  const graph = flowGraph(workflow, display.nodes);
+  const nodes = graph.nodes.map((node) => {
+    const style = displayStyles[node.status];
     return {
-      name: `n${index}`,
+      name: node.id,
       attributes: {
         label: graphLabel(`${node.label} \xB7 ${style.label}`),
-        shape: node.type === "judge" || node.type === "human" ? "diamond" : "box",
+        shape: node.decision ? "diamond" : "box",
         fillcolor: style.fill,
         color: style.stroke,
         fontcolor: style.color
       }
     };
   });
-  const edges = workflow.edges.map((edge) => ({
-    tail: aliases.get(edge.from),
-    head: aliases.get(edge.to),
+  const edges = graph.edges.map((edge) => ({
+    tail: edge.from,
+    head: edge.to,
     attributes: { label: edge.label ? graphLabel(edge.label) : "" }
   }));
   const viz = await instance();
