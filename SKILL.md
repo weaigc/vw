@@ -98,9 +98,10 @@ this checkpoint:
    the workflow ends.
 
 Save each step's SVG to a distinct file in the workflow's artifact directory
-before displaying it. In the final reply, link the saved progress SVGs in
-execution order, so readers can open them even if the host folds progress
-messages. Continue to deliver the final task report as HTML when applicable.
+before displaying it. When a failed submission blocks work, immediately run
+`status <session-id> --image --json` and embed its SVG in a separate progress
+message before requesting input or ending the turn. Include earlier SVGs in
+the final reply only when the user asks for a recap. Continue to deliver the final task report as HTML when applicable.
 
 For authoring-only previews, use `status workflow.md --image --json`.
 

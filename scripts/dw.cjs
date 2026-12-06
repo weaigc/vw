@@ -3028,7 +3028,7 @@ var require_package = __commonJS({
   "package.json"(exports2, module2) {
     module2.exports = {
       name: "@byted/dynamic-workflow",
-      version: "3.0.7",
+      version: "3.0.8",
       description: "Dynamic workflow engine driven by typed Mermaid flowcharts",
       main: "dist/index.js",
       types: "dist/index.d.ts",
@@ -3234,7 +3234,7 @@ the first step, subsequent steps, retries of the same node, redispatched paralle
 subtasks, and branch choices. Show pauses and completion too. Embed the SVG
 directly from imagePath in a user-visible update before continuing. If the host
 cannot display SVG inline, send the SVG file link and the CLI's generated
-Mermaid Markdown before continuing. Save each step's SVG as a distinct artifact and link the progress SVGs in execution order in the final reply, alongside the HTML task report when applicable. For authoring-only work, use
+Mermaid Markdown before continuing. Save each step's SVG as a distinct artifact and send it immediately. On a blocking failure, obtain the status SVG and embed it before requesting input. Recap previous images only on request. For authoring-only work, use
 doctor and status with --image.
 
 Now author the workflow.md for the request above.`;
@@ -7894,7 +7894,7 @@ async function runRun(fileOrUrl, opts) {
   try {
     const result = await execute(fileOrUrl, opts);
     if (result.imagePath) {
-      result.progressReminder = result.output.type === "end" ? "Show imagePath directly as an SVG in the final reply. Link the saved progress SVGs in order and include the HTML task report when applicable." : "Show imagePath directly as an SVG in a user-visible message now, before executing or delegating the returned step. Save a copy for the final progress links. If inline SVG is unavailable, send the SVG link and display.markdown.";
+      result.progressReminder = result.output.type === "end" ? "Show imagePath directly as an SVG in the final reply. Include the HTML task report when applicable." : "Show imagePath directly as an SVG in a user-visible message now, before executing or delegating the returned step. Use a distinct saved copy for each update. If inline SVG is unavailable, send the SVG link and display.markdown.";
     }
     if (opts.json) {
       console.log(JSON.stringify(result, null, 2));
@@ -8032,6 +8032,7 @@ function runSubmit(opts) {
       console.log(JSON.stringify(result, null, 2));
     } else {
       if (result.display) console.log(result.display.markdown + "\n");
+      if (result.progressReminder) console.log(`Progress: ${result.progressReminder}`);
       if (result.ok) {
         console.log(`\u2713 Submitted attempt ${opts.attempt}`);
         const vrs = result.verificationResults;
@@ -8105,7 +8106,8 @@ function doSubmit(opts) {
     }
   });
   writeSession(updated);
-  return { ok: true, attemptId: opts.attempt, verificationResults, display: deriveFlowDisplay(wf, updated) };
+  const progressReminder = opts.verdict === "fail" ? `Run status ${opts.session} --image --json now. Embed its SVG in a separate progress message before retrying, requesting input or ending the turn.` : void 0;
+  return { ok: true, progressReminder, attemptId: opts.attempt, verificationResults, display: deriveFlowDisplay(wf, updated) };
 }
 function parseVerifyFlag(raw) {
   const colonIdx = raw.indexOf(":");

@@ -101,6 +101,8 @@ try {
 
   r = call(['run', file]);
   const failed = submit(r, 'fail');
+  assert.ok(failed.progressReminder.includes(`status ${r.sessionId} --image --json`));
+  assert.match(failed.progressReminder, /separate progress message before retrying, requesting input or ending/);
   assert.equal(status(failed.display, 'WORK'), 'failed');
   assert.match(failed.display.mermaid, /❌"\]:::dw_failed/);
   r = advance(r);
