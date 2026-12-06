@@ -3028,7 +3028,7 @@ var require_package = __commonJS({
   "package.json"(exports2, module2) {
     module2.exports = {
       name: "@byted/dynamic-workflow",
-      version: "3.0.5",
+      version: "3.0.6",
       description: "Dynamic workflow engine driven by typed Mermaid flowcharts",
       main: "dist/index.js",
       types: "dist/index.d.ts",
@@ -3159,7 +3159,15 @@ required review cannot run, record it as pending rather than reporting approval.
 Translate the selected evidence into named Acceptance items on the nodes that
 produce it. Use Checks for properties the engine can actually verify. A saved
 log can establish that a run occurred; judging its meaning may require review.
-A small task may need just one execution node. When evidence changes the route,
+For search-and-chart work, check the diagram before starting: it must have an
+evidence-collection stage and a separate synthesis or visualization stage.
+When independent evidence tracks produce separate deliverables, collect them
+in an exec-parallel node where execution is authorized, then pass the results to
+synthesis. For example, check the historical series and an independent benchmark
+in separate subtasks. One execution node is appropriate when there is no
+meaningful evidence handoff. During a long stage, show the SVG from status
+after a material progress event.
+When evidence changes the route,
 revise the remaining plan and revalidate it before proceeding.
 
 ## Authoring requirements
@@ -3220,7 +3228,14 @@ Produce ONE \`.md\` file with exactly this structure:
 
 ## After authoring
 
-For authorized execution, start with \`run <file.md> --json\` in its own tool call. Send a user-visible update embedding the returned SVG from \`imagePath\` before starting or delegating the first step. After advancing to a new step, taking a branch, or pausing, embed the SVG returned by that run before acting on the returned step. For authoring-only work, validate with \`doctor\` and preview with \`status <file.md> --image --json\`.
+For authorized execution, keep every run call separate from the work it
+dispatches. Before acting on each returned step, publish its SVG. This includes
+the first step, subsequent steps, retries of the same node, redispatched parallel
+subtasks, and branch choices. Show pauses and completion too. Embed the SVG
+directly from imagePath in a user-visible update before continuing. If the host
+cannot display SVG inline, send the SVG file link and the CLI's generated
+Mermaid Markdown before continuing. For authoring-only work, use
+doctor and status with --image.
 
 Now author the workflow.md for the request above.`;
 }

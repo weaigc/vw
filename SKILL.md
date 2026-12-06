@@ -19,6 +19,16 @@ improvements. Translate the chosen route into named Acceptance items. Combine
 stages for mixed tasks and keep small workflows short. This guidance is built
 into the CLI and works without a separate pstack installation.
 
+Before starting a search-and-chart workflow, check the diagram for two stages:
+evidence collection and synthesis or visualization. If there are independent
+evidence tracks with separate deliverables, use an `exec-parallel` node to
+collect them concurrently when authorized, then a separate synthesis node that
+consumes their results. For example, one subtask checks the historical series
+and another checks an independent benchmark and its definitions. Use one
+execution node only when the work has no meaningful evidence handoff. If a
+stage is long, run `status <session-id> --image --json` after a material
+progress event and embed the returned SVG in a user-visible update.
+
 ## Goal mode (目标模式)
 
 When the user explicitly requests "目标模式", "goal mode", "自主完成", "全程自主",
@@ -70,14 +80,24 @@ verification requirements.
 
 ## Show the program-generated flow, then start automatically
 
-For authorized execution, start directly with `run workflow.md --json`. This
-validates the definition, enters the first actionable step, and returns its
-prompt or choices together with `imagePath`. Run initialization in its own tool
-call. Once it returns, send a user-visible update embedding the generated SVG
-before any tool call that starts or delegates the first step. For authoring-only previews, use `status workflow.md --image --json`.
-Every successful `run` returns a fresh SVG in `imagePath`. After advancing to a new step, taking a branch, or pausing, embed that SVG in a user-visible update before acting on the returned step. To display progress between advances, run `status <session-id> --image --json`.
-If the host cannot show SVG images, provide the generated image file and show
-`display.markdown` verbatim as a fallback.
+Before executing or delegating each actionable step, publish the SVG returned
+by the CLI for that dispatch. This applies to the first step, every subsequent
+step, a retry of the same node, redispatched parallel subtasks, and a branch
+choice awaiting action. Publish paused and final states as well. Keep each
+`run` call separate from the work it dispatches so every step goes through
+this checkpoint:
+
+1. Read the returned `imagePath`. If it is missing, request
+   `status <session-id> --image --json`.
+2. Embed the generated SVG directly in a user-visible update using its
+   `imagePath`.
+3. If the host cannot display SVG inline, send a clickable SVG link and the
+   CLI's `display.markdown` verbatim.
+4. Only then start or delegate the returned step. Repeat for a material progress
+   event in a long-running stage using `status`. Publish the final SVG when
+   the workflow ends.
+
+For authoring-only previews, use `status workflow.md --image --json`.
 
 `status` never advances a session. With `--image` it writes an SVG in a fresh
 temporary directory. A passing draft stays in progress until `run` verifies
@@ -308,7 +328,7 @@ Start with `run` and embed its returned SVG. Use `doctor` separately when author
 ```
 1. Optional: doctor workflow.md  # diagnose or write workflowId
 2. run workflow.md --json      # → { sessionId, stateFile, output.type, output.prompt, output.attemptId }
-3. Show imagePath in a user-visible update before executing output.prompt.
+3. Complete the visual publication checkpoint before executing or delegating every returned step.
 4. submit --session <id> --attempt <id> --summary "..." \
            --artifact /abs/file --verify 'grep:["-c","pattern","/abs/file"]:{"expected_min":1}' \
            --verdict pass --evidence "..." [--context '{"key":"val"}']
