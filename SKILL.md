@@ -420,6 +420,7 @@ For task reports and investigation findings, prefer a standalone interactive HTM
 file whenever practical, including when the user asks only for research conclusions. Put the findings up front and use interaction where it
 helps the reader, such as expandable evidence or filters for a long results table.
 For each material finding, explain the observation, cite a specific source or test result, interpret its impact, and state any uncertainty that could change the conclusion. For implementation work, show a concrete before/after example and how to reproduce the check. For research, explain how sources were selected and where they disagree. Keep the main argument visible; When interaction helps answer the question, let the reader change a meaningful input, compare alternatives, or trace a claim to its source. Show how the answer changes using measured data or a clearly labeled model. Before submitting, trace each headline claim to its evidence and ensure the reader can act on the conclusion.
+For HTML reports, support light and dark system themes with color-scheme and prefers-color-scheme. Check text, links, data tables, charts and interactive controls in both themes.
 Submit the actual report as an artifact and link it in the final reply. Honor
 the user's requested format. The session report from `view` documents execution;
 the task report should answer the user's question.

@@ -3028,7 +3028,7 @@ var require_package = __commonJS({
   "package.json"(exports2, module2) {
     module2.exports = {
       name: "@byted/dynamic-workflow",
-      version: "3.0.2",
+      version: "3.0.3",
       description: "Dynamic workflow engine driven by typed Mermaid flowcharts",
       main: "dist/index.js",
       types: "dist/index.d.ts",
@@ -3195,7 +3195,7 @@ Produce ONE \`.md\` file with exactly this structure:
    - The FIRST prompt must stand alone \u2014 initial run context contains only \`flowVersion\`, so it must not depend on unresolved \`{{variables}}\`. Later prompts may interpolate \`{{variable}}\` from accepted handoff context.
 5. For every \`judge\` node, \`### BranchLabel\` subsections matching the edge labels exactly, with objective criteria for each branch.
 6. Plan at least one genuine file-backed output artifact for every exec node within authorized permissions. Dialogue-only delivery is insufficient.
-   Deliver the final workflow status as its generated SVG. Generate a separate session report only on request. For task reports and investigation findings, prefer a standalone interactive HTML deliverable where practical. For each material finding, explain the observation, cite a specific source or test result, interpret its impact, and state any uncertainty that could change the conclusion. For implementation work, show a concrete before/after example and how to reproduce the check. For research, explain how sources were selected and where they disagree. Keep the main argument visible; When interaction helps answer the question, let the reader change a meaningful input, compare alternatives, or trace a claim to its source. Show how the answer changes using measured data or a clearly labeled model. Before submitting, trace each headline claim to its evidence and ensure the reader can act on the conclusion. Include the report artifact in the handoff and link it in the final reply. Follow any format the user explicitly requests.
+   Deliver the final workflow status as its generated SVG. Generate a separate session report only on request. For task reports and investigation findings, prefer a standalone interactive HTML deliverable where practical. For each material finding, explain the observation, cite a specific source or test result, interpret its impact, and state any uncertainty that could change the conclusion. For implementation work, show a concrete before/after example and how to reproduce the check. For research, explain how sources were selected and where they disagree. Keep the main argument visible; When interaction helps answer the question, let the reader change a meaningful input, compare alternatives, or trace a claim to its source. Show how the answer changes using measured data or a clearly labeled model. Before submitting, trace each headline claim to its evidence and ensure the reader can act on the conclusion. For HTML reports, support light and dark system themes with color-scheme and prefers-color-scheme. Check text, links, data tables, charts and interactive controls in both themes. Include the report artifact in the handoff and link it in the final reply. Follow any format the user explicitly requests.
 7. A flow with loop-backs should declare an optional \`## Budget\` section with \`max_total_visits: 300\` and \`max_node_visits: 25\` (these are also the defaults; \`0\` disables a limit). Budget pauses preserve visits and receipts; they do not imply completion.
 8. For execution nodes with concrete requirements, declare \`### Acceptance\` as \`- [id] observable criterion\` items. Passing submissions must cover every item using \`submit --coverage '[{"id":"id","evidence":"observed result or artifact reference"}]'\`. Evidence must establish the requested behavior, not merely that a field or source string exists.
 9. Optional \`### Checks\` items use \`- [id] description :: verify: {"check":"test","args":["-f","/absolute/artifact"]}\`. Commands run through the verification allowlist with argv and no shell, at submission and advancement, relative to the CLI working directory. Use absolute artifact paths. Project tests run in the authorized worker environment and their logs are evidence. \`### Steps\`, inline \`:: test:\`, shell \`:: run:\`, and \`update\` are unsupported; do not author them. Plain prose/checklists may use other headings such as \`### Work items\`.
@@ -8346,17 +8346,27 @@ function page(title, body) {
 <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
 <style>
   *{box-sizing:border-box}
-  body{font-family:system-ui,sans-serif;max-width:1100px;margin:0 auto;padding:1.5rem 2rem;color:#1a1a1a;background:#fafafa}
-  h1{font-size:1.6rem;border-bottom:2px solid #e2e8f0;padding-bottom:.5rem}
-  h2{font-size:1.1rem;color:#2d3748;margin-top:1.5rem}
-  code{background:#edf2f7;padding:.1em .35em;border-radius:3px;font-size:.9em}
+  :root{color-scheme:light dark;--page:#fafafa;--text:#1a1a1a;--heading:#2d3748;
+    --panel:#fff;--inset:#edf2f7;--border:#e2e8f0;--muted:#526071;
+    --pass:#f0fff4;--fail:#fff5f5;--warning:#fffaf0;--warning-border:#d69e4e;
+    --link:#1d4ed8}
+  @media(prefers-color-scheme:dark){
+    :root{--page:#111827;--text:#e5e7eb;--heading:#f1f5f9;--panel:#1b2535;
+      --inset:#243247;--border:#3b4a60;--muted:#b2c0d3;--pass:#162e25;
+      --fail:#39232a;--warning:#392c1e;--warning-border:#c08742;--link:#93c5fd}
+  }
+  a{color:var(--link)}
+  body{font-family:system-ui,sans-serif;max-width:1100px;margin:0 auto;padding:1.5rem 2rem;color:var(--text);background:var(--page)}
+  h1{font-size:1.6rem;border-bottom:2px solid var(--border);padding-bottom:.5rem}
+  h2{font-size:1.1rem;color:var(--heading);margin-top:1.5rem}
+  code{background:var(--inset);padding:.1em .35em;border-radius:3px;font-size:.9em}
   table{width:100%;border-collapse:collapse;font-size:.9rem;margin:.5rem 0}
-  th{background:#edf2f7;text-align:left;padding:.4rem .6rem;font-weight:600}
-  td{padding:.35rem .6rem;border-bottom:1px solid #e2e8f0;vertical-align:top}
+  th{background:var(--inset);text-align:left;padding:.4rem .6rem;font-weight:600}
+  td{padding:.35rem .6rem;border-bottom:1px solid var(--border);vertical-align:top}
   details{margin:.5rem 0}
   summary{cursor:pointer;font-weight:500;padding:.3rem 0}
   .meta{display:flex;flex-wrap:wrap;gap:.5rem;margin:.5rem 0 1rem;align-items:center}
-  .meta-item{font-size:.85rem;color:#666}
+  .meta-item{font-size:.85rem;color:var(--muted)}
   .badge{padding:.15em .55em;border-radius:4px;font-size:.78rem;font-weight:600}
   .badge-blue{background:#bee3f8;color:#1a365d}
   .badge-green{background:#c6f6d5;color:#1a4731}
@@ -8372,17 +8382,17 @@ function page(title, body) {
   .badge-thinking-low{background:#e6fffa;color:#234e52}
   .badge-thinking-medium{background:#bee3f8;color:#1a365d}
   .badge-thinking-high{background:#e9d8fd;color:#44337a}
-  .vr-fail{background:#fff5f5}
-  .card{background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:1rem;margin:.6rem 0}
-  .pause-card{border-color:#f6ad55;background:#fffaf0}
+  .vr-fail{background:var(--fail)}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:1rem;margin:.6rem 0}
+  .pause-card{border-color:var(--warning-border);background:var(--warning)}
   .attempt-header{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin-bottom:.5rem}
-  .attempt-id{font-size:.78rem;color:#718096;margin-left:auto}
+  .attempt-id{font-size:.78rem;color:var(--muted);margin-left:auto}
   .acceptance{margin-top:.5rem;padding:.5rem .75rem;border-radius:5px;font-size:.9rem}
-  .acceptance.pass{background:#f0fff4;border-left:3px solid #38a169}
-  .acceptance.fail{background:#fff5f5;border-left:3px solid #e53e3e}
-  .muted{color:#a0aec0;font-style:italic}
+  .acceptance.pass{background:var(--pass);border-left:3px solid #38a169}
+  .acceptance.fail{background:var(--fail);border-left:3px solid #e53e3e}
+  .muted{color:var(--muted);font-style:italic}
   .section{margin-top:1.5rem}
-  .mermaid{background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:1rem;overflow:auto}
+  .mermaid{background:#fff;border:1px solid var(--border);border-radius:8px;padding:1rem;overflow:auto}
 </style>
 </head>
 <body>
