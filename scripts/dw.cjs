@@ -3028,7 +3028,7 @@ var require_package = __commonJS({
   "package.json"(exports2, module2) {
     module2.exports = {
       name: "@byted/dynamic-workflow",
-      version: "3.0.3",
+      version: "3.0.4",
       description: "Dynamic workflow engine driven by typed Mermaid flowcharts",
       main: "dist/index.js",
       types: "dist/index.d.ts",
@@ -3220,7 +3220,7 @@ Produce ONE \`.md\` file with exactly this structure:
 
 ## After authoring
 
-For authorized execution, start with \`run <file.md> --json\` in its own tool call. Send a user-visible update embedding the returned SVG from \`imagePath\` before starting or delegating the first step. For authoring-only work, validate with \`doctor\` and preview with \`status <file.md> --image --json\`.
+For authorized execution, start with \`run <file.md> --json\` in its own tool call. Send a user-visible update embedding the returned SVG from \`imagePath\` before starting or delegating the first step. After advancing to a new step, taking a branch, or pausing, embed the SVG returned by that run before acting on the returned step. For authoring-only work, validate with \`doctor\` and preview with \`status <file.md> --image --json\`.
 
 Now author the workflow.md for the request above.`;
 }
@@ -7871,10 +7871,7 @@ async function execute(fileOrUrl, opts) {
       writeSession(next);
       return { wf: wf3, response: { ...result2, plan: derivePlan(wf3, next), display: deriveFlowDisplay(wf3, next) } };
     });
-    if (response.output.type === "end") {
-      return { ...response, imagePath: await writeFlowImage(wf2, response.display) };
-    }
-    return response;
+    return { ...response, imagePath: await writeFlowImage(wf2, response.display) };
   }
   if (!fileOrUrl) {
     throw new Error("Provide a workflow file/URL or --session <id>");

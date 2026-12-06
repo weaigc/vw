@@ -75,8 +75,7 @@ validates the definition, enters the first actionable step, and returns its
 prompt or choices together with `imagePath`. Run initialization in its own tool
 call. Once it returns, send a user-visible update embedding the generated SVG
 before any tool call that starts or delegates the first step. For authoring-only previews, use `status workflow.md --image --json`.
-After subsequent advances or submissions, use `status <session-id> --image --json`
-when refreshing the image.
+Every successful `run` returns a fresh SVG in `imagePath`. After advancing to a new step, taking a branch, or pausing, embed that SVG in a user-visible update before acting on the returned step. To display progress between advances, run `status <session-id> --image --json`.
 If the host cannot show SVG images, provide the generated image file and show
 `display.markdown` verbatim as a fallback.
 

@@ -97,6 +97,7 @@ try {
   assert.equal(status(r.display, 'WORK'), 'doing');
   submit(r, 'fail'); r = advance(r);
   assert.equal(r.display.phase, 'paused');
+  assert.match(fs.readFileSync(r.imagePath, 'utf8'), /Work · ❌/);
   assert.equal(status(r.display, 'WORK'), 'failed');
   r = advance(r, '--choice', 'stop', '--reason', 'User stopped');
   assert.equal(r.display.phase, 'stopped');
@@ -129,6 +130,9 @@ try {
   assert.equal(status(r.display, 'PICK'), 'doing');
   r = advance(r, '--choice', 'left', '--reason', 'Delegated choice');
   assert.equal(status(r.display, 'RIGHT'), 'skipped');
+  const branchSvg = fs.readFileSync(r.imagePath, 'utf8');
+  assert.match(branchSvg, /Left · 🔄/);
+  assert.match(branchSvg, /Right · ⏭️/);
   assert.match(r.display.mermaid, /Right · ⏭️"\]:::dw_skipped/);
   checks.push('gate shapes and labeled edges are preserved; skipped branches are never marked completed');
 
