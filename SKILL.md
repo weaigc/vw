@@ -97,6 +97,11 @@ this checkpoint:
    event in a long-running stage using `status`. Publish the final SVG when
    the workflow ends.
 
+Save each step's SVG to a distinct file in the workflow's artifact directory
+before displaying it. In the final reply, link the saved progress SVGs in
+execution order, so readers can open them even if the host folds progress
+messages. Continue to deliver the final task report as HTML when applicable.
+
 For authoring-only previews, use `status workflow.md --image --json`.
 
 `status` never advances a session. With `--image` it writes an SVG in a fresh

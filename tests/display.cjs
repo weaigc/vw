@@ -16,7 +16,15 @@ function call(args, json = true) {
   });
   assert.ifError(r.error);
   assert.equal(r.status, 0, r.stderr || r.stdout);
-  return json ? JSON.parse(r.stdout) : r.stdout.trim();
+  if (!json) return r.stdout.trim();
+  const result = JSON.parse(r.stdout);
+  if (args[0] === 'run') {
+    assert.ok(fs.existsSync(result.imagePath));
+    assert.match(result.progressReminder, /Show imagePath directly as an SVG/);
+    assert.match(result.progressReminder, result.output.type === 'end'
+      ? /HTML task report/ : /before executing or delegating/);
+  }
+  return result;
 }
 function workflow(name, graph, sections) {
   const file = path.join(temp, name + '.md');
@@ -35,6 +43,8 @@ function submit(r, verdict = 'pass', attempt = r.output.attemptId) {
 }
 try {
   const file = workflow('serial', graph, '## WORK\nDo work.\n');
+  assert.match(call(['run', file], false), /Progress: Show imagePath directly as an SVG/);
+  fs.rmSync(sessions, { recursive: true });
   const original = fs.readFileSync(file, 'utf8');
   const preview = call(['status', file]);
   assert.equal(preview.display.phase, 'not-started');
