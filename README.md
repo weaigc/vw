@@ -12,6 +12,8 @@
 npx skills add weaigc/vw --skill vw
 ```
 
+运行中，助手会在每个步骤切换时发送文字状态和流程图。长步骤每 30 秒检查一次并汇报，流程图无法内嵌时也能通过文字跟踪。
+
 安装器的 Node.js 版本要求以 skills CLI 为准；skill 引擎本身支持 Node.js 18+。也可以将本仓库完整放入你的 agent 支持的 skills 目录，保持目录名为 `vw`：
 
 ```bash

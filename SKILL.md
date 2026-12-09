@@ -78,30 +78,34 @@ verified. Honor user instructions to pause, stop, or change the goal. Goal mode
 preserves task scope, explicit resource limits, permission boundaries, and
 verification requirements.
 
-## Show the program-generated flow, then start automatically
+## Publish live progress while the workflow runs
 
-Before executing or delegating each actionable step, publish the SVG returned
-by the CLI for that dispatch. This applies to the first step, every subsequent
-step, a retry of the same node, redispatched parallel subtasks, and a branch
-choice awaiting action. Publish paused and final states as well. Keep each
-`run` call separate from the work it dispatches so every step goes through
-this checkpoint:
+Use the live, user-visible progress channel. Tool output and the final answer
+do not count as live updates. Send a plain-text update alongside the first
+diagram and each state change so the user can follow even if the diagram does
+not render.
 
-1. Read the returned `imagePath`. If it is missing, request
-   `status <session-id> --image --json`.
-2. Embed the generated SVG directly in a user-visible update using its
-   `imagePath`.
-3. If the host cannot display SVG inline, send a clickable SVG link and the
-   CLI's `display.markdown` verbatim.
-4. Only then start or delegate the returned step. Repeat for a material progress
-   event in a long-running stage using `status`. Publish the final SVG when
-   the workflow ends.
+1. Call `run` separately from the work it dispatches. Read the returned
+   `imagePath`, or obtain one with `status <session-id> --image --json`.
+2. Before starting that work, send the step name and its current state.
+   Use the host's supported inline preview for the generated SVG. If the host
+   cannot display it inline, include a clickable SVG link and the CLI's
+   `display.markdown`. Keep each SVG at a distinct path.
+3. For work that may exceed 30 seconds, start it with a short initial yield
+   and regain control at least every 30 seconds while it runs. Use bounded
+   waits or the host's asynchronous progress facilities. Report what has
+   finished, the latest finding, or what is still running and for how long.
+   A still-running update is useful even when the command has produced no
+   output. Do not restart the work just to get a progress update.
+4. After a result, retry, pause, or failure, publish the new state before
+   dispatching the next action or ending the turn. Use `status --image --json`
+   when the last command did not return an SVG. If execution is scheduled
+   for later, report the next run time and stop sending live updates until
+   execution resumes. Publish the final state after the last `run`.
 
-Save each step's SVG to a distinct file in the workflow's artifact directory
-before displaying it. When a failed submission blocks work, immediately run
-`status <session-id> --image --json` and embed its SVG in a separate progress
-message before requesting input or ending the turn. Include earlier SVGs in
-the final reply only when the user asks for a recap. Continue to deliver the final task report as HTML when applicable.
+Use a new diagram when the workflow state changes. Plain-text updates suffice
+between state changes. Use observed evidence, not invented percentages.
+Include earlier diagrams in the final reply only when the user requests a recap.
 
 For authoring-only previews, use `status workflow.md --image --json`.
 
