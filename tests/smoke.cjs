@@ -63,7 +63,7 @@ function advance(session, ...args) {
 
 async function main() {
   try {
-    assert.equal(invoke(['--version'], true, false), '3.0.9');
+    assert.equal(invoke(['--version'], true, false), '3.0.10');
     const description = 'Keep this request verbatim: summarize a local project.';
     assert.ok(invoke(['create', description]).prompt.includes(description));
     checked.push('standalone bundle inside an ES module project');

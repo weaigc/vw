@@ -88,9 +88,14 @@ not render.
 1. Call `run` separately from the work it dispatches. Read the returned
    `imagePath`, or obtain one with `status <session-id> --image --json`.
 2. Before starting that work, send the step name and its current state.
-   Use the host's supported inline preview for the generated SVG. If the host
-   cannot display it inline, include a clickable SVG link and the CLI's
-   `display.markdown`. Keep each SVG at a distinct path.
+   Attach the generated SVG using the host's actual rendering tool. In T3 Code,
+   wrap the absolute SVG path in an HTML `<img>` with `max-width:100%;height:auto`.
+   Pass that HTML to `html_preview`, then call `html_render` with the same HTML
+   and the returned content height. Check that it returned an attachment ID
+   before dispatching the work. Repeat for each changed state, including final
+   and blocked states. A Markdown image with a local path is not a T3 attachment.
+   If the renderer is unavailable or fails, include a clickable SVG link and
+   the CLI's `display.markdown`, then continue. Keep each SVG at a distinct path.
 3. For work that may exceed 30 seconds, start it with a short initial yield
    and regain control at least every 30 seconds while it runs. Use bounded
    waits or the host's asynchronous progress facilities. Report what has
@@ -98,7 +103,7 @@ not render.
    A still-running update is useful even when the command has produced no
    output. Do not restart the work just to get a progress update.
 4. After a result, retry, pause, or failure, publish the new state before
-   dispatching the next action or ending the turn. Use `status --image --json`
+   dispatching the next action or ending the turn. Send terminal state text in the final answer as well, so it survives hosts that collapse progress. Use `status --image --json`
    when the last command did not return an SVG. If execution is scheduled
    for later, report the next run time and stop sending live updates until
    execution resumes. Publish the final state after the last `run`.
