@@ -963,8 +963,8 @@ var require_command = __commonJS({
   "node_modules/commander/lib/command.js"(exports2) {
     var EventEmitter = require("node:events").EventEmitter;
     var childProcess = require("node:child_process");
-    var path7 = require("node:path");
-    var fs10 = require("node:fs");
+    var path8 = require("node:path");
+    var fs11 = require("node:fs");
     var process2 = require("node:process");
     var { Argument: Argument2, humanReadableArgName } = require_argument();
     var { CommanderError: CommanderError2 } = require_error();
@@ -1896,11 +1896,11 @@ Expecting one of '${allowedValues.join("', '")}'`);
         let launchWithNode = false;
         const sourceExt = [".js", ".ts", ".tsx", ".mjs", ".cjs"];
         function findFile(baseDir, baseName) {
-          const localBin = path7.resolve(baseDir, baseName);
-          if (fs10.existsSync(localBin)) return localBin;
-          if (sourceExt.includes(path7.extname(baseName))) return void 0;
+          const localBin = path8.resolve(baseDir, baseName);
+          if (fs11.existsSync(localBin)) return localBin;
+          if (sourceExt.includes(path8.extname(baseName))) return void 0;
           const foundExt = sourceExt.find(
-            (ext) => fs10.existsSync(`${localBin}${ext}`)
+            (ext) => fs11.existsSync(`${localBin}${ext}`)
           );
           if (foundExt) return `${localBin}${foundExt}`;
           return void 0;
@@ -1912,21 +1912,21 @@ Expecting one of '${allowedValues.join("', '")}'`);
         if (this._scriptPath) {
           let resolvedScriptPath;
           try {
-            resolvedScriptPath = fs10.realpathSync(this._scriptPath);
+            resolvedScriptPath = fs11.realpathSync(this._scriptPath);
           } catch (err) {
             resolvedScriptPath = this._scriptPath;
           }
-          executableDir = path7.resolve(
-            path7.dirname(resolvedScriptPath),
+          executableDir = path8.resolve(
+            path8.dirname(resolvedScriptPath),
             executableDir
           );
         }
         if (executableDir) {
           let localFile = findFile(executableDir, executableFile);
           if (!localFile && !subcommand._executableFile && this._scriptPath) {
-            const legacyName = path7.basename(
+            const legacyName = path8.basename(
               this._scriptPath,
-              path7.extname(this._scriptPath)
+              path8.extname(this._scriptPath)
             );
             if (legacyName !== this._name) {
               localFile = findFile(
@@ -1937,7 +1937,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
           }
           executableFile = localFile || executableFile;
         }
-        launchWithNode = sourceExt.includes(path7.extname(executableFile));
+        launchWithNode = sourceExt.includes(path8.extname(executableFile));
         let proc;
         if (process2.platform !== "win32") {
           if (launchWithNode) {
@@ -2777,7 +2777,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
        * @return {Command}
        */
       nameFromFilename(filename) {
-        this._name = path7.basename(filename, path7.extname(filename));
+        this._name = path8.basename(filename, path8.extname(filename));
         return this;
       }
       /**
@@ -2791,9 +2791,9 @@ Expecting one of '${allowedValues.join("', '")}'`);
        * @param {string} [path]
        * @return {(string|null|Command)}
        */
-      executableDir(path8) {
-        if (path8 === void 0) return this._executableDir;
-        this._executableDir = path8;
+      executableDir(path9) {
+        if (path9 === void 0) return this._executableDir;
+        this._executableDir = path9;
         return this;
       }
       /**
@@ -3028,7 +3028,7 @@ var require_package = __commonJS({
   "package.json"(exports2, module2) {
     module2.exports = {
       name: "@byted/dynamic-workflow",
-      version: "3.0.10",
+      version: "3.1.0",
       description: "Dynamic workflow engine driven by typed Mermaid flowcharts",
       main: "dist/index.js",
       types: "dist/index.d.ts",
@@ -3122,6 +3122,10 @@ You are authoring a **Dynamic Workflow** definition \u2014 a single Markdown fil
 ## Original request (preserve verbatim)
 
 > ${description}
+
+## Check reusable workflows first
+
+Before authoring from scratch, run \`node "$DW_CLI" list --json\` (or \`list --search "<keywords>" --json\`) if you have not already done so. If a saved or historical workflow fits the request, reuse it directly via \`run <ref> --json\` or export and adapt a copy via \`export <ref> --out workflow.md\`. Author a new workflow below only when no existing workflow matches.
 
 ## Select a route and its evidence
 
@@ -4058,9 +4062,769 @@ function die(msg, json) {
   process.exit(1);
 }
 
-// src/commands/run.ts
+// src/engine/workflows.ts
 var fs6 = __toESM(require("fs"));
 var path4 = __toESM(require("path"));
+var WORKFLOWS_DIR = path4.join(
+  process.env.HOME ?? "/tmp",
+  ".dynamic-workflow",
+  "workflows"
+);
+var SESSION_ID_RE = /^[0-9a-f]{16}$/;
+var WORKFLOW_ID_RE2 = /^wf_[a-f0-9A-F]{8}([a-f0-9A-F-]*)$/;
+var WORKFLOW_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+var IGNORED_DIRS = /* @__PURE__ */ new Set([".git", "node_modules"]);
+function workflowsDir() {
+  return path4.resolve(process.env.DW_WORKFLOWS_DIR ?? WORKFLOWS_DIR);
+}
+function ensureDir2(dir) {
+  if (!fs6.existsSync(dir)) fs6.mkdirSync(dir, { recursive: true });
+}
+function normalizeWorkflowName(raw) {
+  const trimmed = raw.trim().replace(/\.md$/i, "");
+  if (!trimmed || !WORKFLOW_NAME_RE.test(trimmed) || trimmed.includes("..")) {
+    throw new Error(
+      `Invalid workflow name "${raw}": use 1-80 characters from [A-Za-z0-9._-], starting with a letter or digit`
+    );
+  }
+  if (SESSION_ID_RE.test(trimmed)) {
+    throw new Error(
+      `Invalid workflow name "${raw}": 16-character hex names are reserved for session IDs`
+    );
+  }
+  return trimmed;
+}
+function deriveDefaultName(target, parsed, flowVersion, isFile) {
+  const candidates = [];
+  if (isFile) {
+    candidates.push(path4.basename(target, path4.extname(target)));
+  }
+  if (parsed.title) {
+    candidates.push(
+      parsed.title.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[-._]+|[-._]+$/g, "")
+    );
+  }
+  if (parsed.workflowId) {
+    candidates.push(parsed.workflowId);
+  }
+  candidates.push(`wf-${flowVersion.slice(0, 8)}`);
+  for (const candidate of candidates) {
+    const cleaned = candidate.replace(/\.md$/i, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[-._]+|[-._]+$/g, "").replace(/\.{2,}/g, ".").slice(0, 80);
+    if (cleaned && WORKFLOW_NAME_RE.test(cleaned) && !SESSION_ID_RE.test(cleaned)) {
+      return cleaned;
+    }
+  }
+  return `wf-${flowVersion.slice(0, 8)}`;
+}
+function deriveSessionPhase(state) {
+  if (state.finished) {
+    const lastDecision = state.execution?.decisions?.at(-1);
+    if (lastDecision?.branch === "stop" && lastDecision.nodeId === state.vmState.currentNodeId) {
+      return "stopped";
+    }
+    return "finished";
+  }
+  return state.vmState.status === "paused" ? "paused" : "running";
+}
+function extractTaskScopeField(taskScope, keys) {
+  if (!taskScope) return void 0;
+  const keyPattern = keys.join("|");
+  const match = taskScope.match(
+    new RegExp(`^\\s*(?:[-*]\\s+)?(?:\\*\\*)?\`?(?:${keyPattern})\`?(?:\\*\\*)?\\s*[:\uFF1A\u2014]\\s*(.+)$`, "im")
+  );
+  if (!match) return void 0;
+  return match[1].trim().replace(/^["'`]|["'`]$/g, "").trim() || void 0;
+}
+function extractSubject(taskScope) {
+  return extractTaskScopeField(taskScope, ["subject"]);
+}
+function extractDescription(taskScope) {
+  return extractTaskScopeField(taskScope, ["description", "useWhen"]);
+}
+function parseTagsValue(raw) {
+  const unwrapped = raw.trim().replace(/^\[/, "").replace(/\]$/, "");
+  const seen = /* @__PURE__ */ new Set();
+  const tags = [];
+  for (const part of unwrapped.split(/[,，]/)) {
+    const tag = part.trim().replace(/^["'`]|["'`]$/g, "").trim();
+    if (!tag) continue;
+    const key = tag.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      tags.push(tag);
+    }
+  }
+  return tags;
+}
+function extractTags(taskScope) {
+  const raw = extractTaskScopeField(taskScope, ["tags"]);
+  if (!raw) return void 0;
+  const parsed = parseTagsValue(raw);
+  return parsed.length > 0 ? parsed : void 0;
+}
+function summarizeFlowText(flowText, fallbackTitle) {
+  const flowVersion = hashText(flowText);
+  try {
+    const wf = parseWorkflowText(flowText);
+    let execCount = 0;
+    const stages = [];
+    for (const node of wf.nodes.values()) {
+      if (node.type === "exec" || node.type === "exec-parallel") execCount++;
+      if (node.type !== "start" && node.type !== "end") {
+        stages.push(node.label);
+      }
+    }
+    return {
+      title: wf.title ?? fallbackTitle,
+      description: extractDescription(wf.taskScope),
+      tags: extractTags(wf.taskScope),
+      subject: extractSubject(wf.taskScope),
+      stages,
+      workflowId: wf.workflowId,
+      flowVersion,
+      nodeCount: wf.nodes.size,
+      execCount
+    };
+  } catch {
+    const titleMatch = flowText.match(/^# (.+)$/m);
+    const idMatch = flowText.match(/workflowId:\s*(wf_[a-f0-9A-F-]+)/);
+    return {
+      title: titleMatch ? titleMatch[1].trim() : fallbackTitle,
+      stages: [],
+      workflowId: idMatch ? idMatch[1] : void 0,
+      flowVersion,
+      nodeCount: 0,
+      execCount: 0
+    };
+  }
+}
+function scanSavedWorkflows(dir = workflowsDir()) {
+  if (!fs6.existsSync(dir)) return [];
+  const entries = fs6.readdirSync(dir, { withFileTypes: true });
+  const results = [];
+  for (const entry of entries) {
+    if (!entry.name.endsWith(".md") || entry.name.startsWith(".")) continue;
+    const filePath = path4.join(dir, entry.name);
+    try {
+      const stat = fs6.statSync(filePath);
+      if (!stat.isFile()) continue;
+      const name = entry.name.slice(0, -3);
+      if (!WORKFLOW_NAME_RE.test(name) || SESSION_ID_RE.test(name)) continue;
+      const flowText = fs6.readFileSync(filePath, "utf-8");
+      const summary = summarizeFlowText(flowText, name);
+      results.push({
+        name,
+        filePath,
+        flowText,
+        updatedAt: stat.mtime.toISOString(),
+        summary
+      });
+    } catch {
+    }
+  }
+  return results;
+}
+function scanSessionWorkflows(dir = sessionsDir()) {
+  if (!fs6.existsSync(dir)) return [];
+  const entries = fs6.readdirSync(dir, { withFileTypes: true });
+  const groups = /* @__PURE__ */ new Map();
+  for (const entry of entries) {
+    if (!entry.name.endsWith(".json")) continue;
+    const base = entry.name.slice(0, -5);
+    if (!SESSION_ID_RE.test(base)) continue;
+    const filePath = path4.join(dir, entry.name);
+    try {
+      const stat = fs6.statSync(filePath);
+      if (!stat.isFile()) continue;
+      const state = JSON.parse(fs6.readFileSync(filePath, "utf-8"));
+      if (!state || typeof state.flowText !== "string" || !state.vmState) continue;
+      const sessionId = typeof state.sessionId === "string" && SESSION_ID_RE.test(state.sessionId) ? state.sessionId : base;
+      const lastRunAt = typeof state.updatedAt === "string" && state.updatedAt ? state.updatedAt : stat.mtime.toISOString();
+      const summary = summarizeFlowText(state.flowText, "(untitled)");
+      const key = summary.workflowId ? `id:${summary.workflowId}` : `ver:${summary.flowVersion}`;
+      const status = deriveSessionPhase(state);
+      const existing = groups.get(key);
+      if (!existing) {
+        groups.set(key, {
+          key,
+          workflowId: summary.workflowId,
+          flowVersion: summary.flowVersion,
+          flowText: state.flowText,
+          summary,
+          runCount: 1,
+          latestSessionId: sessionId,
+          latestStatus: status,
+          lastRunAt
+        });
+      } else {
+        existing.runCount += 1;
+        if (lastRunAt > existing.lastRunAt) {
+          existing.lastRunAt = lastRunAt;
+          existing.latestSessionId = sessionId;
+          existing.latestStatus = status;
+          existing.flowText = state.flowText;
+          existing.flowVersion = summary.flowVersion;
+          existing.summary = summary;
+        }
+      }
+    } catch {
+    }
+  }
+  return [...groups.values()];
+}
+function scanDirectoryWorkflows(targetDir, maxDepth = 2) {
+  const root = path4.resolve(targetDir);
+  if (!fs6.existsSync(root) || !fs6.statSync(root).isDirectory()) {
+    throw new Error(`Directory not found: ${root}`);
+  }
+  const results = [];
+  function walk(current, depth) {
+    let entries;
+    try {
+      entries = fs6.readdirSync(current, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith(".")) continue;
+      const full = path4.join(current, entry.name);
+      if (entry.isDirectory()) {
+        if (depth < maxDepth && !IGNORED_DIRS.has(entry.name)) {
+          walk(full, depth + 1);
+        }
+        continue;
+      }
+      if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
+      try {
+        const flowText = fs6.readFileSync(full, "utf-8");
+        if (!flowText.includes("```mermaid")) continue;
+        const doc = validate(flowText);
+        if (!doc.valid) continue;
+        const stat = fs6.statSync(full);
+        const summary = summarizeFlowText(flowText, path4.basename(full, ".md"));
+        const rel = path4.relative(process.cwd(), full);
+        const ref = rel && !rel.startsWith("..") && !path4.isAbsolute(rel) ? rel : full;
+        results.push({
+          ref,
+          sources: ["dir"],
+          title: summary.title,
+          ...summary.description ? { description: summary.description } : {},
+          ...summary.tags ? { tags: summary.tags } : {},
+          subject: summary.subject,
+          stages: summary.stages,
+          workflowId: summary.workflowId,
+          flowVersion: summary.flowVersion,
+          nodeCount: summary.nodeCount,
+          execCount: summary.execCount,
+          filePath: full,
+          runCount: 0,
+          updatedAt: stat.mtime.toISOString()
+        });
+      } catch {
+      }
+    }
+  }
+  walk(root, 0);
+  return results;
+}
+function listWorkflows(opts = {}) {
+  const wfDir = workflowsDir();
+  const sessDir = sessionsDir();
+  const source = opts.source ?? (opts.dir ? "dir" : "all");
+  if (!["all", "saved", "sessions", "dir"].includes(source)) {
+    throw new Error(`Invalid --source "${source}": expected all, saved, sessions, or dir`);
+  }
+  if (source === "dir" && !opts.dir) {
+    throw new Error("--source dir requires --dir <path>");
+  }
+  const saved = source === "all" || source === "saved" ? scanSavedWorkflows(wfDir) : [];
+  const sessions = source === "all" || source === "sessions" || source === "saved" ? scanSessionWorkflows(sessDir) : [];
+  const catalog = [];
+  const matchedSessionKeys = /* @__PURE__ */ new Set();
+  if (source === "all" || source === "saved") {
+    for (const rec of saved) {
+      const matching = sessions.filter(
+        (s) => rec.summary.workflowId && s.workflowId === rec.summary.workflowId || s.flowVersion === rec.summary.flowVersion || !s.workflowId && rec.summary.workflowId === `wf_${s.flowVersion.slice(0, 8)}`
+      );
+      let runCount = 0;
+      let latestSessionId;
+      let latestStatus;
+      let lastRunAt;
+      for (const m of matching) {
+        matchedSessionKeys.add(m.key);
+        runCount += m.runCount;
+        if (!lastRunAt || m.lastRunAt > lastRunAt) {
+          lastRunAt = m.lastRunAt;
+          latestSessionId = m.latestSessionId;
+          latestStatus = m.latestStatus;
+        }
+      }
+      const sources = matching.length > 0 && source === "all" ? ["saved", "session"] : ["saved"];
+      const updatedAt = lastRunAt && lastRunAt > rec.updatedAt ? lastRunAt : rec.updatedAt;
+      catalog.push({
+        ref: rec.name,
+        name: rec.name,
+        sources,
+        title: rec.summary.title,
+        ...rec.summary.description ? { description: rec.summary.description } : {},
+        ...rec.summary.tags ? { tags: rec.summary.tags } : {},
+        subject: rec.summary.subject,
+        stages: rec.summary.stages,
+        workflowId: rec.summary.workflowId,
+        flowVersion: rec.summary.flowVersion,
+        nodeCount: rec.summary.nodeCount,
+        execCount: rec.summary.execCount,
+        filePath: rec.filePath,
+        runCount,
+        latestSessionId,
+        latestStatus,
+        lastRunAt,
+        updatedAt
+      });
+    }
+  }
+  if (source === "all" || source === "sessions") {
+    for (const sess of sessions) {
+      if (source === "all" && matchedSessionKeys.has(sess.key)) continue;
+      catalog.push({
+        ref: sess.workflowId ?? `session:${sess.latestSessionId}`,
+        sources: ["session"],
+        title: sess.summary.title,
+        ...sess.summary.description ? { description: sess.summary.description } : {},
+        ...sess.summary.tags ? { tags: sess.summary.tags } : {},
+        subject: sess.summary.subject,
+        stages: sess.summary.stages,
+        workflowId: sess.workflowId,
+        flowVersion: sess.flowVersion,
+        nodeCount: sess.summary.nodeCount,
+        execCount: sess.summary.execCount,
+        runCount: sess.runCount,
+        latestSessionId: sess.latestSessionId,
+        latestStatus: sess.latestStatus,
+        lastRunAt: sess.lastRunAt,
+        updatedAt: sess.lastRunAt
+      });
+    }
+  }
+  if (opts.dir && (source === "dir" || source === "all")) {
+    const dirEntries = scanDirectoryWorkflows(opts.dir);
+    for (const entry of dirEntries) {
+      const duplicate = catalog.some(
+        (existing) => existing.filePath && path4.resolve(existing.filePath) === path4.resolve(entry.filePath)
+      );
+      if (!duplicate) catalog.push(entry);
+    }
+  }
+  catalog.sort((a, b) => {
+    const aSaved = a.sources.includes("saved") ? 0 : 1;
+    const bSaved = b.sources.includes("saved") ? 0 : 1;
+    if (aSaved !== bSaved) return aSaved - bSaved;
+    return b.updatedAt.localeCompare(a.updatedAt) || a.ref.localeCompare(b.ref);
+  });
+  let filtered = catalog;
+  if (opts.search && opts.search.trim()) {
+    const tokens = opts.search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    filtered = filtered.filter((item) => {
+      const haystack = [
+        item.ref,
+        item.name,
+        item.title,
+        item.description,
+        item.subject,
+        ...item.tags ?? [],
+        ...item.stages,
+        item.workflowId,
+        item.latestSessionId,
+        item.filePath
+      ].filter((field) => Boolean(field)).join("\n").toLowerCase();
+      return tokens.every((token) => haystack.includes(token));
+    });
+  }
+  const total = filtered.length;
+  if (opts.limit !== void 0) {
+    if (!Number.isInteger(opts.limit) || opts.limit < 1) {
+      throw new Error("--limit must be a positive integer");
+    }
+    filtered = filtered.slice(0, opts.limit);
+  }
+  return {
+    ok: true,
+    workflowsDir: wfDir,
+    sessionsDir: sessDir,
+    ...opts.dir ? { dir: path4.resolve(opts.dir) } : {},
+    count: filtered.length,
+    total,
+    workflows: filtered
+  };
+}
+function resolveWorkflowRef(target, opts = {}) {
+  const allowBareSessionId = opts.allowBareSessionId ?? false;
+  if (target.startsWith("session:")) {
+    const id = target.slice("session:".length);
+    if (!SESSION_ID_RE.test(id)) {
+      throw new Error(`Invalid session reference "${target}": expected session:<16-hex-id>`);
+    }
+    const state = readSession(id);
+    const summary = summarizeFlowText(state.flowText, "(untitled)");
+    return {
+      flowText: state.flowText,
+      source: "session",
+      ref: `session:${id}`,
+      sessionId: id,
+      workflowId: summary.workflowId
+    };
+  }
+  const abs = path4.resolve(target);
+  if (fs6.existsSync(abs) && fs6.statSync(abs).isFile()) {
+    const flowText = fs6.readFileSync(abs, "utf-8");
+    const summary = summarizeFlowText(flowText, path4.basename(abs, path4.extname(abs)));
+    return {
+      flowText,
+      source: "file",
+      ref: abs,
+      filePath: abs,
+      workflowId: summary.workflowId
+    };
+  }
+  const cleanedName = target.trim().replace(/\.md$/i, "");
+  if (cleanedName && WORKFLOW_NAME_RE.test(cleanedName) && !cleanedName.includes("..") && !SESSION_ID_RE.test(cleanedName)) {
+    const candidate = path4.join(workflowsDir(), `${cleanedName}.md`);
+    if (fs6.existsSync(candidate) && fs6.statSync(candidate).isFile()) {
+      const flowText = fs6.readFileSync(candidate, "utf-8");
+      const summary = summarizeFlowText(flowText, cleanedName);
+      return {
+        flowText,
+        source: "saved",
+        ref: cleanedName,
+        name: cleanedName,
+        filePath: candidate,
+        workflowId: summary.workflowId
+      };
+    }
+  }
+  if (WORKFLOW_ID_RE2.test(target)) {
+    const saved = scanSavedWorkflows().find((rec) => rec.summary.workflowId === target);
+    if (saved) {
+      return {
+        flowText: saved.flowText,
+        source: "saved",
+        ref: saved.name,
+        name: saved.name,
+        filePath: saved.filePath,
+        workflowId: saved.summary.workflowId
+      };
+    }
+    const session = scanSessionWorkflows().find((group) => group.workflowId === target);
+    if (session) {
+      return {
+        flowText: session.flowText,
+        source: "session",
+        ref: target,
+        sessionId: session.latestSessionId,
+        workflowId: session.workflowId
+      };
+    }
+  }
+  if (SESSION_ID_RE.test(target)) {
+    const stateFile = path4.join(sessionsDir(), `${target}.json`);
+    if (fs6.existsSync(stateFile)) {
+      if (allowBareSessionId) {
+        const state = readSession(target);
+        const summary = summarizeFlowText(state.flowText, "(untitled)");
+        return {
+          flowText: state.flowText,
+          source: "session",
+          ref: `session:${target}`,
+          sessionId: target,
+          workflowId: summary.workflowId
+        };
+      }
+      throw new Error(
+        `Target "${target}" is a session ID. Use "run --session ${target}" to advance it, or "run session:${target}" to start a new session from its workflow.`
+      );
+    }
+  }
+  throw new Error(
+    `Workflow not found: ${target} (checked local file, saved workflows in ${workflowsDir()}, and session history)`
+  );
+}
+function ensureWorkflowIdInText(flowText, parsed) {
+  if (parsed.workflowId) {
+    return { text: flowText, workflowId: parsed.workflowId };
+  }
+  if (!/^## Task scope\s*$/m.test(flowText)) {
+    return { text: flowText, workflowId: void 0 };
+  }
+  const generated = "wf_" + hashText(flowText).slice(0, 8);
+  const updated = flowText.replace(/^(## Task scope\s*\n)/m, `$1
+workflowId: ${generated}
+`);
+  return { text: updated, workflowId: generated };
+}
+function upsertTaskScopeField(flowText, field, value) {
+  const sanitized = value.replace(/[\r\n]+/g, " ").trim();
+  const headingMatch = flowText.match(/^## Task scope[ \t]*\r?\n/m);
+  if (!headingMatch || headingMatch.index === void 0) {
+    const mermaidIdx = flowText.search(/```mermaid\s*\n/);
+    const block = `## Task scope
+${field}: ${sanitized}
+
+`;
+    if (mermaidIdx >= 0) {
+      return flowText.slice(0, mermaidIdx) + block + flowText.slice(mermaidIdx);
+    }
+    return block + flowText;
+  }
+  const sectionStart = headingMatch.index + headingMatch[0].length;
+  const rest = flowText.slice(sectionStart);
+  const nextBoundary = rest.search(/^(?:##[ \t]+|```mermaid\s*$)/m);
+  const sectionBody = nextBoundary >= 0 ? rest.slice(0, nextBoundary) : rest;
+  const afterSection = nextBoundary >= 0 ? rest.slice(nextBoundary) : "";
+  const lineRe = new RegExp(`^([ \\t]*(?:[-*]\\s+)?(?:\`?${field}\`?)\\s*[:\uFF1A]\\s*).*$`, "im");
+  const updatedBody = lineRe.test(sectionBody) ? sectionBody.replace(lineRe, `$1${sanitized}`) : `${field}: ${sanitized}
+${sectionBody.replace(/^\n+/, "")}`;
+  return flowText.slice(0, sectionStart) + updatedBody + afterSection;
+}
+function saveWorkflow(target, opts = {}) {
+  const resolved = resolveWorkflowRef(target, { allowBareSessionId: true });
+  const docResult = validate(resolved.flowText);
+  if (!docResult.valid) {
+    throw new Error(
+      `Workflow validation failed:
+${docResult.errors.map((e) => "  " + e).join("\n")}`
+    );
+  }
+  const parsed = parseWorkflowText(resolved.flowText);
+  const ensured = ensureWorkflowIdInText(resolved.flowText, parsed);
+  let finalText = ensured.text;
+  let workflowId = ensured.workflowId;
+  if (opts.description !== void 0) {
+    const desc = opts.description.replace(/[\r\n]+/g, " ").trim();
+    if (!desc) throw new Error("--description must be non-empty");
+    finalText = upsertTaskScopeField(finalText, "description", desc);
+  }
+  if (opts.tags !== void 0) {
+    const parsedTags = parseTagsValue(opts.tags);
+    if (!parsedTags.length) throw new Error("--tags must contain at least one tag");
+    finalText = upsertTaskScopeField(finalText, "tags", parsedTags.join(", "));
+  }
+  if (!workflowId && /^## Task scope\s*$/m.test(finalText)) {
+    const reEnsured = ensureWorkflowIdInText(finalText, parseWorkflowText(finalText));
+    finalText = reEnsured.text;
+    workflowId = reEnsured.workflowId;
+  }
+  const reParsed = parseWorkflowText(finalText);
+  const flowVersion = hashText(finalText);
+  const name = opts.name ? normalizeWorkflowName(opts.name) : deriveDefaultName(target, reParsed, flowVersion, resolved.source === "file");
+  const dir = workflowsDir();
+  ensureDir2(dir);
+  const dest = path4.join(dir, `${name}.md`);
+  const exists = fs6.existsSync(dest);
+  if (exists && !opts.force) {
+    throw new Error(`Saved workflow "${name}" already exists at ${dest} (use --force to overwrite)`);
+  }
+  const tmp = `${dest}.${process.pid}.${Date.now()}.tmp`;
+  fs6.writeFileSync(tmp, finalText, "utf-8");
+  fs6.renameSync(tmp, dest);
+  const description = extractDescription(reParsed.taskScope);
+  const tags = extractTags(reParsed.taskScope);
+  return {
+    ok: true,
+    name,
+    filePath: dest,
+    workflowId,
+    ...description ? { description } : {},
+    ...tags ? { tags } : {},
+    flowVersion,
+    title: reParsed.title ?? name,
+    overwritten: exists
+  };
+}
+
+// src/commands/list.ts
+function runList(opts) {
+  try {
+    const limit = opts.limit !== void 0 ? Number(opts.limit) : void 0;
+    if (opts.limit !== void 0 && (!Number.isInteger(limit) || (limit ?? 0) < 1)) {
+      throw new Error(`Invalid --limit "${opts.limit}": must be a positive integer`);
+    }
+    const result = listWorkflows({
+      source: opts.source,
+      dir: opts.dir,
+      search: opts.search,
+      limit
+    });
+    if (opts.json) {
+      console.log(JSON.stringify(result, null, 2));
+    } else {
+      printHuman2(result);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (opts.json) console.error(JSON.stringify({ ok: false, error: message }));
+    else console.error("Error:", message);
+    process.exitCode = 1;
+  }
+}
+function formatSource(entry) {
+  return entry.sources.join("+");
+}
+function formatRuns(entry) {
+  if (entry.runCount === 0) return "-";
+  const status = entry.latestStatus ? ` (${entry.latestStatus})` : "";
+  return `${entry.runCount}${status}`;
+}
+function formatDate(iso) {
+  return iso.replace("T", " ").slice(0, 16);
+}
+function truncate(text, max) {
+  if (text.length <= max) return text;
+  return text.slice(0, max - 1) + "\u2026";
+}
+function printHuman2(result) {
+  if (result.workflows.length === 0) {
+    console.log("No workflows found.");
+    console.log(`  Saved library: ${result.workflowsDir}`);
+    console.log(`  Sessions dir:  ${result.sessionsDir}`);
+    console.log("Save a workflow for reuse:");
+    console.log('  node "$DW_CLI" save <workflow.md> --name <name>');
+    return;
+  }
+  const showing = result.count < result.total ? `showing ${result.count} of ${result.total}` : `${result.count} workflow(s)`;
+  console.log(`Workflows (${showing}):
+`);
+  for (const wf of result.workflows) {
+    const idPart = wf.workflowId && wf.workflowId !== wf.ref ? `  id=${wf.workflowId}` : "";
+    const runsPart = formatRuns(wf);
+    console.log(`- ${wf.ref}  [${formatSource(wf)}]${idPart}`);
+    console.log(`  Title:   ${truncate(wf.title, 88)}`);
+    if (wf.description) {
+      console.log(`  Desc:    ${truncate(wf.description, 88)}`);
+    }
+    if (wf.tags?.length) {
+      console.log(`  Tags:    ${wf.tags.join(", ")}`);
+    }
+    if (wf.subject) {
+      console.log(`  Subject: ${truncate(wf.subject, 88)}`);
+    }
+    if (wf.stages.length > 0) {
+      console.log(`  Stages:  ${truncate(wf.stages.join(" -> "), 88)}`);
+    }
+    console.log(
+      `  Nodes:   ${wf.nodeCount} (${wf.execCount} exec)  |  Runs: ${runsPart}  |  Updated: ${formatDate(wf.updatedAt)}`
+    );
+    if (wf.filePath) {
+      console.log(`  File:    ${wf.filePath}`);
+    }
+  }
+  console.log("\nReuse commands:");
+  console.log('  node "$DW_CLI" run <ref> --json');
+  console.log('  node "$DW_CLI" export <ref> --out workflow.md');
+  console.log('  node "$DW_CLI" save <file.md|ref> --name <name>');
+}
+
+// src/commands/save.ts
+function runSave(target, opts) {
+  try {
+    const result = saveWorkflow(target, {
+      name: opts.name,
+      description: opts.description,
+      tags: opts.tags,
+      force: opts.force
+    });
+    if (opts.json) {
+      console.log(JSON.stringify(result, null, 2));
+    } else {
+      const action = result.overwritten ? "Updated" : "Saved";
+      console.log(`${action} workflow "${result.name}"`);
+      console.log(`  Title:       ${result.title}`);
+      if (result.description) console.log(`  Description: ${result.description}`);
+      if (result.tags?.length) console.log(`  Tags:        ${result.tags.join(", ")}`);
+      if (result.workflowId) console.log(`  WorkflowId:  ${result.workflowId}`);
+      console.log(`  File:        ${result.filePath}`);
+      console.log(`  Run:         node "$DW_CLI" run ${result.name} --json`);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (opts.json) console.error(JSON.stringify({ ok: false, error: message }));
+    else console.error("Error:", message);
+    process.exitCode = 1;
+  }
+}
+
+// src/commands/export.ts
+var fs7 = __toESM(require("fs"));
+var path5 = __toESM(require("path"));
+function realAncestor(target) {
+  const abs = path5.resolve(target);
+  const existing = fs7.existsSync(abs) ? abs : path5.dirname(abs);
+  const realBase = fs7.existsSync(existing) ? fs7.realpathSync(existing) : existing;
+  return fs7.existsSync(abs) ? realBase : path5.join(realBase, path5.basename(abs));
+}
+function assertSafeExportPath(dest, sourceFilePath) {
+  const realDest = realAncestor(dest);
+  const sessRoot = fs7.existsSync(sessionsDir()) ? fs7.realpathSync(sessionsDir()) : path5.resolve(sessionsDir());
+  if (realDest === sessRoot || realDest.startsWith(sessRoot + path5.sep)) {
+    throw new Error(`Refusing to write workflow into sessions directory: ${dest}`);
+  }
+  if (sourceFilePath && fs7.existsSync(sourceFilePath)) {
+    const realSource = fs7.realpathSync(sourceFilePath);
+    if (realDest === realSource) {
+      throw new Error(`Refusing to overwrite source workflow file: ${dest}`);
+    }
+  }
+}
+function runExport(target, opts) {
+  try {
+    const resolved = resolveWorkflowRef(target, { allowBareSessionId: true });
+    let title = resolved.name ?? resolved.ref;
+    let workflowId = resolved.workflowId;
+    try {
+      const parsed = parseWorkflowText(resolved.flowText);
+      if (parsed.title) title = parsed.title;
+      if (parsed.workflowId) workflowId = parsed.workflowId;
+    } catch {
+    }
+    const flowVersion = hashText(resolved.flowText);
+    let outPath;
+    if (opts.out) {
+      outPath = path5.resolve(opts.out);
+      assertSafeExportPath(outPath, resolved.filePath);
+      if (fs7.existsSync(outPath) && !opts.force) {
+        throw new Error(`Destination already exists: ${outPath} (use --force to overwrite)`);
+      }
+      fs7.mkdirSync(path5.dirname(outPath), { recursive: true });
+      const tmp = `${outPath}.${process.pid}.${Date.now()}.tmp`;
+      fs7.writeFileSync(tmp, resolved.flowText, "utf-8");
+      fs7.renameSync(tmp, outPath);
+    }
+    const result = {
+      ok: true,
+      ref: resolved.ref,
+      source: resolved.source,
+      title,
+      workflowId,
+      flowVersion,
+      ...outPath ? { out: outPath } : {},
+      flowText: resolved.flowText
+    };
+    if (opts.json) {
+      console.log(JSON.stringify(result, null, 2));
+    } else if (outPath) {
+      console.log(`Exported "${title}" (${resolved.ref}) to ${outPath}`);
+    } else {
+      process.stdout.write(resolved.flowText);
+      if (!resolved.flowText.endsWith("\n")) process.stdout.write("\n");
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (opts.json) console.error(JSON.stringify({ ok: false, error: message }));
+    else console.error("Error:", message);
+    process.exitCode = 1;
+  }
+}
+
+// src/commands/run.ts
 var https = __toESM(require("https"));
 var http = __toESM(require("http"));
 
@@ -4765,15 +5529,15 @@ function flowGraph(wf, displayNodes) {
       exits.set(item.id, entry);
       continue;
     }
-    const join4 = `${entry}_join`;
-    exits.set(item.id, join4);
+    const join6 = `${entry}_join`;
+    exits.set(item.id, join6);
     for (const [slot, status] of item.subtasks.entries()) {
       const id = `${entry}_task${slot + 1}`;
       nodes.push({ id, label: `\u5B50\u4EFB\u52A1 ${slot + 1}`, status, decision: false });
-      edges.push({ from: entry, to: id }, { from: id, to: join4 });
+      edges.push({ from: entry, to: id }, { from: id, to: join6 });
     }
     const joinStatus = item.status === "done" || item.status === "skipped" ? item.status : "todo";
-    nodes.push({ id: join4, label: "\u6C47\u5408", status: joinStatus, decision: false });
+    nodes.push({ id: join6, label: "\u6C47\u5408", status: joinStatus, decision: false });
   }
   for (const edge of wf.edges) {
     edges.push({ from: exits.get(edge.from), to: entries.get(edge.to), label: edge.label });
@@ -4973,7 +5737,7 @@ async function Module(moduleArg = {}) {
     info.init(type, destructor);
     __Unwind_RaiseException();
   };
-  var PATH = { isAbs: (path7) => path7.charAt(0) === "/", splitPath: (filename) => {
+  var PATH = { isAbs: (path8) => path8.charAt(0) === "/", splitPath: (filename) => {
     var splitPathRe = /^(\/?|)([\s\S]*?)((?:\.{1,2}|[^\/]+?|)(\.[^.\/]*|))(?:[\/]*)$/;
     return splitPathRe.exec(filename).slice(1);
   }, normalizeArray: (parts, allowAboveRoot) => {
@@ -4996,18 +5760,18 @@ async function Module(moduleArg = {}) {
       }
     }
     return parts;
-  }, normalize: (path7) => {
-    var isAbsolute2 = PATH.isAbs(path7), trailingSlash = path7.slice(-1) === "/";
-    path7 = PATH.normalizeArray(path7.split("/").filter((p) => !!p), !isAbsolute2).join("/");
-    if (!path7 && !isAbsolute2) {
-      path7 = ".";
+  }, normalize: (path8) => {
+    var isAbsolute3 = PATH.isAbs(path8), trailingSlash = path8.slice(-1) === "/";
+    path8 = PATH.normalizeArray(path8.split("/").filter((p) => !!p), !isAbsolute3).join("/");
+    if (!path8 && !isAbsolute3) {
+      path8 = ".";
     }
-    if (path7 && trailingSlash) {
-      path7 += "/";
+    if (path8 && trailingSlash) {
+      path8 += "/";
     }
-    return (isAbsolute2 ? "/" : "") + path7;
-  }, dirname: (path7) => {
-    var result = PATH.splitPath(path7), root = result[0], dir = result[1];
+    return (isAbsolute3 ? "/" : "") + path8;
+  }, dirname: (path8) => {
+    var result = PATH.splitPath(path8), root = result[0], dir = result[1];
     if (!root && !dir) {
       return ".";
     }
@@ -5015,20 +5779,20 @@ async function Module(moduleArg = {}) {
       dir = dir.slice(0, -1);
     }
     return root + dir;
-  }, basename: (path7) => path7 && path7.match(/([^\/]+|\/)\/*$/)[1], join: (...paths) => PATH.normalize(paths.join("/")), join2: (l, r) => PATH.normalize(l + "/" + r) };
+  }, basename: (path8) => path8 && path8.match(/([^\/]+|\/)\/*$/)[1], join: (...paths) => PATH.normalize(paths.join("/")), join2: (l, r) => PATH.normalize(l + "/" + r) };
   var initRandomFill = () => (view) => (crypto.getRandomValues(view), 0);
   var randomFill = (view) => (randomFill = initRandomFill())(view);
   var PATH_FS = { resolve: (...args) => {
     var resolvedPath = "", resolvedAbsolute = false;
     for (var i = args.length - 1; i >= -1 && !resolvedAbsolute; i--) {
-      var path7 = i >= 0 ? args[i] : FS.cwd();
-      if (typeof path7 != "string") {
+      var path8 = i >= 0 ? args[i] : FS.cwd();
+      if (typeof path8 != "string") {
         throw new TypeError("Arguments to path.resolve must be strings");
-      } else if (!path7) {
+      } else if (!path8) {
         return "";
       }
-      resolvedPath = path7 + "/" + resolvedPath;
-      resolvedAbsolute = PATH.isAbs(path7);
+      resolvedPath = path8 + "/" + resolvedPath;
+      resolvedAbsolute = PATH.isAbs(path8);
     }
     resolvedPath = PATH.normalizeArray(resolvedPath.split("/").filter((p) => !!p), !resolvedAbsolute).join("/");
     return (resolvedAbsolute ? "/" : "") + resolvedPath || ".";
@@ -5473,7 +6237,7 @@ async function Module(moduleArg = {}) {
   };
   var addRunDependency = (id) => {
     if (!runDependencies) {
-      dependenciesPromise = new Promise((resolve7) => dependenciesPromiseResolve = resolve7);
+      dependenciesPromise = new Promise((resolve8) => dependenciesPromiseResolve = resolve8);
     }
     runDependencies++;
   };
@@ -5596,16 +6360,16 @@ async function Module(moduleArg = {}) {
         excl[i].cb(flags);
       }
     }
-  }, lookupPath(path7, opts = {}) {
-    if (!path7) {
+  }, lookupPath(path8, opts = {}) {
+    if (!path8) {
       throw new FS.ErrnoError(44);
     }
     opts.follow_mount ??= true;
-    if (!PATH.isAbs(path7)) {
-      path7 = FS.cwd() + "/" + path7;
+    if (!PATH.isAbs(path8)) {
+      path8 = FS.cwd() + "/" + path8;
     }
     linkloop: for (var nlinks = 0; nlinks < 40; nlinks++) {
-      var parts = path7.split("/").filter((p) => !!p);
+      var parts = path8.split("/").filter((p) => !!p);
       var current = FS.root;
       var current_path = "/";
       for (var i = 0; i < parts.length; i++) {
@@ -5619,7 +6383,7 @@ async function Module(moduleArg = {}) {
         if (parts[i] === "..") {
           current_path = PATH.dirname(current_path);
           if (FS.isRoot(current)) {
-            path7 = current_path + "/" + parts.slice(i + 1).join("/");
+            path8 = current_path + "/" + parts.slice(i + 1).join("/");
             nlinks--;
             continue linkloop;
           } else {
@@ -5647,7 +6411,7 @@ async function Module(moduleArg = {}) {
           if (!PATH.isAbs(link)) {
             link = PATH.dirname(current_path) + "/" + link;
           }
-          path7 = link + "/" + parts.slice(i + 1).join("/");
+          path8 = link + "/" + parts.slice(i + 1).join("/");
           continue linkloop;
         }
       }
@@ -5655,14 +6419,14 @@ async function Module(moduleArg = {}) {
     }
     throw new FS.ErrnoError(32);
   }, getPath(node) {
-    var path7;
+    var path8;
     while (true) {
       if (FS.isRoot(node)) {
         var mount = node.mount.mountpoint;
-        if (!path7) return mount;
-        return mount[mount.length - 1] !== "/" ? `${mount}/${path7}` : mount + path7;
+        if (!path8) return mount;
+        return mount[mount.length - 1] !== "/" ? `${mount}/${path8}` : mount + path8;
       }
-      path7 = path7 ? `${node.name}/${path7}` : node.name;
+      path8 = path8 ? `${node.name}/${path8}` : node.name;
       node = node.parent;
     }
   }, hashName(parentid, name) {
@@ -5946,10 +6710,10 @@ async function Module(moduleArg = {}) {
     node.mount.mounts.splice(idx, 1);
   }, lookup(parent, name) {
     return parent.node_ops.lookup(parent, name);
-  }, mknod(path7, mode, dev) {
-    var lookup = FS.lookupPath(path7, { parent: true });
+  }, mknod(path8, mode, dev) {
+    var lookup = FS.lookupPath(path8, { parent: true });
     var parent = lookup.node;
-    var name = PATH.basename(path7);
+    var name = PATH.basename(path8);
     if (!name) {
       throw new FS.ErrnoError(28);
     }
@@ -5964,8 +6728,8 @@ async function Module(moduleArg = {}) {
       throw new FS.ErrnoError(63);
     }
     return parent.node_ops.mknod(parent, name, mode, dev);
-  }, statfs(path7) {
-    return FS.statfsNode(FS.lookupPath(path7, { follow: true }).node);
+  }, statfs(path8) {
+    return FS.statfsNode(FS.lookupPath(path8, { follow: true }).node);
   }, statfsStream(stream) {
     return FS.statfsNode(stream.node);
   }, statfsNode(node) {
@@ -5974,20 +6738,20 @@ async function Module(moduleArg = {}) {
       Object.assign(rtn, node.node_ops.statfs(node.mount.opts.root));
     }
     return rtn;
-  }, create(path7, mode = 438) {
+  }, create(path8, mode = 438) {
     mode &= 4095;
     mode |= 32768;
-    return FS.mknod(path7, mode, 0);
-  }, mkdir(path7, mode = 511) {
+    return FS.mknod(path8, mode, 0);
+  }, mkdir(path8, mode = 511) {
     mode &= 511 | 512;
     mode |= 16384;
-    return FS.mknod(path7, mode, 0);
-  }, mkdirTree(path7, mode) {
-    var dirs = path7.split("/");
+    return FS.mknod(path8, mode, 0);
+  }, mkdirTree(path8, mode) {
+    var dirs = path8.split("/");
     var d = "";
     for (var dir of dirs) {
       if (!dir) continue;
-      if (d || PATH.isAbs(path7)) d += "/";
+      if (d || PATH.isAbs(path8)) d += "/";
       d += dir;
       try {
         FS.mkdir(d, mode);
@@ -5995,13 +6759,13 @@ async function Module(moduleArg = {}) {
         if (e.errno != 20) throw e;
       }
     }
-  }, mkdev(path7, mode, dev) {
+  }, mkdev(path8, mode, dev) {
     if (typeof dev == "undefined") {
       dev = mode;
       mode = 438;
     }
     mode |= 8192;
-    return FS.mknod(path7, mode, dev);
+    return FS.mknod(path8, mode, dev);
   }, symlink(oldpath, newpath) {
     if (!PATH_FS.resolve(oldpath)) {
       throw new FS.ErrnoError(44);
@@ -6050,12 +6814,12 @@ async function Module(moduleArg = {}) {
       throw new FS.ErrnoError(75);
     }
     var old_node = FS.lookupNode(old_dir, old_name);
-    var relative2 = PATH_FS.relative(old_path, new_dirname);
-    if (relative2.charAt(0) !== ".") {
+    var relative3 = PATH_FS.relative(old_path, new_dirname);
+    if (relative3.charAt(0) !== ".") {
       throw new FS.ErrnoError(28);
     }
-    relative2 = PATH_FS.relative(new_path, old_dirname);
-    if (relative2.charAt(0) !== ".") {
+    relative3 = PATH_FS.relative(new_path, old_dirname);
+    if (relative3.charAt(0) !== ".") {
       throw new FS.ErrnoError(55);
     }
     var new_node;
@@ -6096,10 +6860,10 @@ async function Module(moduleArg = {}) {
     } finally {
       FS.hashAddNode(old_node);
     }
-  }, rmdir(path7) {
-    var lookup = FS.lookupPath(path7, { parent: true });
+  }, rmdir(path8) {
+    var lookup = FS.lookupPath(path8, { parent: true });
     var parent = lookup.node;
-    var name = PATH.basename(path7);
+    var name = PATH.basename(path8);
     var node = FS.lookupNode(parent, name);
     var errCode = FS.mayDelete(parent, name, true);
     if (errCode) {
@@ -6113,18 +6877,18 @@ async function Module(moduleArg = {}) {
     }
     parent.node_ops.rmdir(parent, name);
     FS.destroyNode(node);
-  }, readdir(path7) {
-    var lookup = FS.lookupPath(path7, { follow: true });
+  }, readdir(path8) {
+    var lookup = FS.lookupPath(path8, { follow: true });
     var node = lookup.node;
     var readdir = FS.checkOpExists(node.node_ops.readdir, 54);
     return readdir(node);
-  }, unlink(path7) {
-    var lookup = FS.lookupPath(path7, { parent: true });
+  }, unlink(path8) {
+    var lookup = FS.lookupPath(path8, { parent: true });
     var parent = lookup.node;
     if (!parent) {
       throw new FS.ErrnoError(44);
     }
-    var name = PATH.basename(path7);
+    var name = PATH.basename(path8);
     var node = FS.lookupNode(parent, name);
     var errCode = FS.mayDelete(parent, name, false);
     if (errCode) {
@@ -6138,8 +6902,8 @@ async function Module(moduleArg = {}) {
     }
     parent.node_ops.unlink(parent, name);
     FS.destroyNode(node);
-  }, readlink(path7) {
-    var lookup = FS.lookupPath(path7);
+  }, readlink(path8) {
+    var lookup = FS.lookupPath(path8);
     var link = lookup.node;
     if (!link) {
       throw new FS.ErrnoError(44);
@@ -6148,8 +6912,8 @@ async function Module(moduleArg = {}) {
       throw new FS.ErrnoError(28);
     }
     return link.node_ops.readlink(link);
-  }, stat(path7, dontFollow) {
-    var lookup = FS.lookupPath(path7, { follow: !dontFollow });
+  }, stat(path8, dontFollow) {
+    var lookup = FS.lookupPath(path8, { follow: !dontFollow });
     var node = lookup.node;
     var getattr = FS.checkOpExists(node.node_ops.getattr, 63);
     return getattr(node);
@@ -6161,37 +6925,37 @@ async function Module(moduleArg = {}) {
     getattr ??= node.node_ops.getattr;
     FS.checkOpExists(getattr, 63);
     return getattr(arg);
-  }, lstat(path7) {
-    return FS.stat(path7, true);
+  }, lstat(path8) {
+    return FS.stat(path8, true);
   }, doChmod(stream, node, mode, dontFollow) {
     FS.doSetAttr(stream, node, { mode: mode & 4095 | node.mode & ~4095, ctime: Date.now(), dontFollow });
-  }, chmod(path7, mode, dontFollow) {
+  }, chmod(path8, mode, dontFollow) {
     var node;
-    if (typeof path7 == "string") {
-      var lookup = FS.lookupPath(path7, { follow: !dontFollow });
+    if (typeof path8 == "string") {
+      var lookup = FS.lookupPath(path8, { follow: !dontFollow });
       node = lookup.node;
     } else {
-      node = path7;
+      node = path8;
     }
     FS.doChmod(null, node, mode, dontFollow);
-  }, lchmod(path7, mode) {
-    FS.chmod(path7, mode, true);
+  }, lchmod(path8, mode) {
+    FS.chmod(path8, mode, true);
   }, fchmod(fd, mode) {
     var stream = FS.getStreamChecked(fd);
     FS.doChmod(stream, stream.node, mode, false);
   }, doChown(stream, node, dontFollow) {
     FS.doSetAttr(stream, node, { timestamp: Date.now(), dontFollow });
-  }, chown(path7, uid, gid, dontFollow) {
+  }, chown(path8, uid, gid, dontFollow) {
     var node;
-    if (typeof path7 == "string") {
-      var lookup = FS.lookupPath(path7, { follow: !dontFollow });
+    if (typeof path8 == "string") {
+      var lookup = FS.lookupPath(path8, { follow: !dontFollow });
       node = lookup.node;
     } else {
-      node = path7;
+      node = path8;
     }
     FS.doChown(null, node, dontFollow);
-  }, lchown(path7, uid, gid) {
-    FS.chown(path7, uid, gid, true);
+  }, lchown(path8, uid, gid) {
+    FS.chown(path8, uid, gid, true);
   }, fchown(fd, uid, gid) {
     var stream = FS.getStreamChecked(fd);
     FS.doChown(stream, stream.node, false);
@@ -6207,16 +6971,16 @@ async function Module(moduleArg = {}) {
       throw new FS.ErrnoError(errCode);
     }
     FS.doSetAttr(stream, node, { size: len, timestamp: Date.now() });
-  }, truncate(path7, len) {
+  }, truncate(path8, len) {
     if (len < 0) {
       throw new FS.ErrnoError(28);
     }
     var node;
-    if (typeof path7 == "string") {
-      var lookup = FS.lookupPath(path7, { follow: true });
+    if (typeof path8 == "string") {
+      var lookup = FS.lookupPath(path8, { follow: true });
       node = lookup.node;
     } else {
-      node = path7;
+      node = path8;
     }
     FS.doTruncate(null, node, len);
   }, ftruncate(fd, len) {
@@ -6225,11 +6989,11 @@ async function Module(moduleArg = {}) {
       throw new FS.ErrnoError(28);
     }
     FS.doTruncate(stream, stream.node, len);
-  }, utime(path7, atime, mtime, dontFollow) {
-    var lookup = FS.lookupPath(path7, { follow: !dontFollow });
+  }, utime(path8, atime, mtime, dontFollow) {
+    var lookup = FS.lookupPath(path8, { follow: !dontFollow });
     FS.doSetAttr(null, lookup.node, { atime, mtime, dontFollow });
-  }, open(path7, flags, mode = 438) {
-    if (path7 === "") {
+  }, open(path8, flags, mode = 438) {
+    if (path8 === "") {
       throw new FS.ErrnoError(44);
     }
     flags = FS_modeStringToFlags(flags);
@@ -6240,13 +7004,13 @@ async function Module(moduleArg = {}) {
     }
     var node;
     var isDirPath;
-    if (typeof path7 == "object") {
-      node = path7;
+    if (typeof path8 == "object") {
+      node = path8;
     } else {
-      isDirPath = path7.endsWith("/");
-      var lookup = FS.lookupPath(path7, { follow: !(flags & 131072), noent_okay: true });
+      isDirPath = path8.endsWith("/");
+      var lookup = FS.lookupPath(path8, { follow: !(flags & 131072), noent_okay: true });
       node = lookup.node;
-      path7 = lookup.path;
+      path8 = lookup.path;
     }
     var created = false;
     if (flags & 64) {
@@ -6257,7 +7021,7 @@ async function Module(moduleArg = {}) {
       } else if (isDirPath) {
         throw new FS.ErrnoError(31);
       } else {
-        node = FS.mknod(path7, mode | 511, 0);
+        node = FS.mknod(path8, mode | 511, 0);
         created = true;
       }
     }
@@ -6396,14 +7160,14 @@ async function Module(moduleArg = {}) {
       throw new FS.ErrnoError(59);
     }
     return stream.stream_ops.ioctl(stream, cmd, arg);
-  }, readFile(path7, opts = {}) {
+  }, readFile(path8, opts = {}) {
     opts.flags = opts.flags ?? 0;
     opts.encoding = opts.encoding ?? "binary";
     if (opts.encoding !== "utf8" && opts.encoding !== "binary") {
       abort(`Invalid encoding type "${opts.encoding}"`);
     }
-    var stream = FS.open(path7, opts.flags);
-    var stat = FS.stat(path7);
+    var stream = FS.open(path8, opts.flags);
+    var stat = FS.stat(path8);
     var length = stat.size;
     var buf = new Uint8Array(length);
     FS.read(stream, buf, 0, length, 0);
@@ -6412,14 +7176,14 @@ async function Module(moduleArg = {}) {
     }
     FS.close(stream);
     return buf;
-  }, writeFile(path7, data, opts = {}) {
+  }, writeFile(path8, data, opts = {}) {
     opts.flags = opts.flags ?? 577;
-    var stream = FS.open(path7, opts.flags, opts.mode);
+    var stream = FS.open(path8, opts.flags, opts.mode);
     data = FS_fileDataToTypedArray(data);
     FS.write(stream, data, 0, data.byteLength, void 0, opts.canOwn);
     FS.close(stream);
-  }, cwd: () => FS.currentPath, chdir(path7) {
-    var lookup = FS.lookupPath(path7, { follow: true });
+  }, cwd: () => FS.currentPath, chdir(path8) {
+    var lookup = FS.lookupPath(path8, { follow: true });
     if (lookup.node === null) {
       throw new FS.ErrnoError(44);
     }
@@ -6509,26 +7273,26 @@ async function Module(moduleArg = {}) {
         FS.close(stream);
       }
     }
-  }, findObject(path7, dontResolveLastLink) {
-    var ret = FS.analyzePath(path7, dontResolveLastLink);
+  }, findObject(path8, dontResolveLastLink) {
+    var ret = FS.analyzePath(path8, dontResolveLastLink);
     if (!ret.exists) {
       return null;
     }
     return ret.object;
-  }, analyzePath(path7, dontResolveLastLink) {
+  }, analyzePath(path8, dontResolveLastLink) {
     try {
-      var lookup = FS.lookupPath(path7, { follow: !dontResolveLastLink });
-      path7 = lookup.path;
+      var lookup = FS.lookupPath(path8, { follow: !dontResolveLastLink });
+      path8 = lookup.path;
     } catch (e) {
     }
     var ret = { isRoot: false, exists: false, error: 0, name: null, path: null, object: null, parentExists: false, parentPath: null, parentObject: null };
     try {
-      var lookup = FS.lookupPath(path7, { parent: true });
+      var lookup = FS.lookupPath(path8, { parent: true });
       ret.parentExists = true;
       ret.parentPath = lookup.path;
       ret.parentObject = lookup.node;
-      ret.name = PATH.basename(path7);
-      lookup = FS.lookupPath(path7, { follow: !dontResolveLastLink });
+      ret.name = PATH.basename(path8);
+      lookup = FS.lookupPath(path8, { follow: !dontResolveLastLink });
       ret.exists = true;
       ret.path = lookup.path;
       ret.object = lookup.node;
@@ -6538,9 +7302,9 @@ async function Module(moduleArg = {}) {
       ret.error = e.errno;
     }
     return ret;
-  }, createPath(parent, path7, canRead, canWrite) {
+  }, createPath(parent, path8, canRead, canWrite) {
     parent = typeof parent == "string" ? parent : FS.getPath(parent);
-    var parts = path7.split("/").reverse();
+    var parts = path8.split("/").reverse();
     while (parts.length) {
       var part = parts.pop();
       if (!part) continue;
@@ -6554,17 +7318,17 @@ async function Module(moduleArg = {}) {
     }
     return current;
   }, createFile(parent, name, properties, canRead, canWrite) {
-    var path7 = PATH.join2(typeof parent == "string" ? parent : FS.getPath(parent), name);
+    var path8 = PATH.join2(typeof parent == "string" ? parent : FS.getPath(parent), name);
     var mode = FS_getMode(canRead, canWrite);
-    return FS.create(path7, mode);
+    return FS.create(path8, mode);
   }, createDataFile(parent, name, data, canRead, canWrite, canOwn) {
-    var path7 = name;
+    var path8 = name;
     if (parent) {
       parent = typeof parent == "string" ? parent : FS.getPath(parent);
-      path7 = name ? PATH.join2(parent, name) : parent;
+      path8 = name ? PATH.join2(parent, name) : parent;
     }
     var mode = FS_getMode(canRead, canWrite);
-    var node = FS.create(path7, mode);
+    var node = FS.create(path8, mode);
     if (data) {
       data = FS_fileDataToTypedArray(data);
       FS.chmod(node, mode | 146);
@@ -6574,7 +7338,7 @@ async function Module(moduleArg = {}) {
       FS.chmod(node, mode);
     }
   }, createDevice(parent, name, input, output) {
-    var path7 = PATH.join2(typeof parent == "string" ? parent : FS.getPath(parent), name);
+    var path8 = PATH.join2(typeof parent == "string" ? parent : FS.getPath(parent), name);
     var mode = FS_getMode(!!input, !!output);
     FS.createDevice.major ??= 64;
     var dev = FS.makedev(FS.createDevice.major++, 0);
@@ -6617,7 +7381,7 @@ async function Module(moduleArg = {}) {
       }
       return i;
     } });
-    return FS.mkdev(path7, mode, dev);
+    return FS.mkdev(path8, mode, dev);
   }, forceLoadFile(obj) {
     if (obj.isDevice || obj.isFolder || obj.link || obj.contents) return true;
     if (globalThis.XMLHttpRequest) {
@@ -6763,9 +7527,9 @@ async function Module(moduleArg = {}) {
   } };
   var HEAP32;
   var HEAP64;
-  var SYSCALLS = { currentUmask: 18, calculateAt(dirfd, path7, allowEmpty) {
-    if (PATH.isAbs(path7)) {
-      return path7;
+  var SYSCALLS = { currentUmask: 18, calculateAt(dirfd, path8, allowEmpty) {
+    if (PATH.isAbs(path8)) {
+      return path8;
     }
     var dir;
     if (dirfd === -100) {
@@ -6774,13 +7538,13 @@ async function Module(moduleArg = {}) {
       var dirstream = SYSCALLS.getStreamFromFD(dirfd);
       dir = dirstream.path;
     }
-    if (path7.length == 0) {
+    if (path8.length == 0) {
       if (!allowEmpty) {
         throw new FS.ErrnoError(44);
       }
       return dir;
     }
-    return dir + "/" + path7;
+    return dir + "/" + path8;
   }, writeStat(buf, stat) {
     HEAPU32[buf >> 2] = stat.dev;
     HEAPU32[buf + 4 >> 2] = stat.mode;
@@ -6829,14 +7593,14 @@ async function Module(moduleArg = {}) {
     var ret = UTF8ToString(ptr);
     return ret;
   } };
-  function ___syscall_faccessat(dirfd, path7, amode, flags) {
+  function ___syscall_faccessat(dirfd, path8, amode, flags) {
     try {
-      path7 = SYSCALLS.getStr(path7);
-      path7 = SYSCALLS.calculateAt(dirfd, path7);
+      path8 = SYSCALLS.getStr(path8);
+      path8 = SYSCALLS.calculateAt(dirfd, path8);
       if (amode & ~7) {
         return -28;
       }
-      var lookup = FS.lookupPath(path7, { follow: true });
+      var lookup = FS.lookupPath(path8, { follow: true });
       var node = lookup.node;
       if (!node) {
         return -44;
@@ -7003,29 +7767,29 @@ async function Module(moduleArg = {}) {
       return -e.errno;
     }
   }
-  function ___syscall_newfstatat(dirfd, path7, buf, flags) {
+  function ___syscall_newfstatat(dirfd, path8, buf, flags) {
     try {
-      path7 = SYSCALLS.getStr(path7);
+      path8 = SYSCALLS.getStr(path8);
       var nofollow = flags & 256;
       var allowEmpty = flags & 4096;
       flags = flags & ~6400;
-      path7 = SYSCALLS.calculateAt(dirfd, path7, allowEmpty);
-      return SYSCALLS.writeStat(buf, nofollow ? FS.lstat(path7) : FS.stat(path7));
+      path8 = SYSCALLS.calculateAt(dirfd, path8, allowEmpty);
+      return SYSCALLS.writeStat(buf, nofollow ? FS.lstat(path8) : FS.stat(path8));
     } catch (e) {
       if (typeof FS == "undefined" || !(e.name === "ErrnoError")) throw e;
       return -e.errno;
     }
   }
-  function ___syscall_openat(dirfd, path7, flags, varargs) {
+  function ___syscall_openat(dirfd, path8, flags, varargs) {
     SYSCALLS.varargs = varargs;
     try {
-      path7 = SYSCALLS.getStr(path7);
-      path7 = SYSCALLS.calculateAt(dirfd, path7);
+      path8 = SYSCALLS.getStr(path8);
+      path8 = SYSCALLS.calculateAt(dirfd, path8);
       var mode = varargs ? syscallGetVarargI() : 0;
       if (flags & 64) {
         mode &= ~SYSCALLS.currentUmask;
       }
-      return FS.open(path7, flags, mode).fd;
+      return FS.open(path8, flags, mode).fd;
     } catch (e) {
       if (typeof FS == "undefined" || !(e.name === "ErrnoError")) throw e;
       return -e.errno;
@@ -7597,19 +8361,19 @@ function createImageFiles(module2, images) {
     }
   }
   return images.map((image) => {
-    const path7 = module2.PATH.join("/", image.name);
+    const path8 = module2.PATH.join("/", image.name);
     const data = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${image.width}" height="${image.height}"></svg>
 `;
-    module2.FS.createPath("/", module2.PATH.dirname(path7));
-    module2.FS.writeFile(path7, data);
-    return path7;
+    module2.FS.createPath("/", module2.PATH.dirname(path8));
+    module2.FS.writeFile(path8, data);
+    return path8;
   });
 }
 function removeImageFiles(module2, imageFilePaths) {
-  for (const path7 of imageFilePaths) {
-    if (module2.FS.analyzePath(path7).exists) {
-      module2.FS.unlink(path7);
+  for (const path8 of imageFilePaths) {
+    if (module2.FS.analyzePath(path8).exists) {
+      module2.FS.unlink(path8);
     }
   }
 }
@@ -7899,7 +8663,7 @@ async function runRun(fileOrUrl, opts) {
     if (opts.json) {
       console.log(JSON.stringify(result, null, 2));
     } else {
-      printHuman2(result);
+      printHuman3(result);
     }
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
@@ -7951,16 +8715,15 @@ async function loadFlowText(fileOrUrl) {
   if (/^https?:\/\//i.test(fileOrUrl)) {
     return fetchUrl(fileOrUrl);
   }
-  const abs = path4.resolve(fileOrUrl);
-  if (!fs6.existsSync(abs)) throw new Error(`File not found: ${abs}`);
-  return fs6.readFileSync(abs, "utf-8");
+  const resolved = resolveWorkflowRef(fileOrUrl, { allowBareSessionId: false });
+  return resolved.flowText;
 }
 function fetchUrl(url) {
-  return new Promise((resolve7, reject) => {
+  return new Promise((resolve8, reject) => {
     const mod = url.startsWith("https") ? https : http;
     mod.get(url, (res) => {
       if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        resolve7(fetchUrl(res.headers.location));
+        resolve8(fetchUrl(res.headers.location));
         return;
       }
       if (res.statusCode !== 200) {
@@ -7969,12 +8732,12 @@ function fetchUrl(url) {
       }
       const chunks = [];
       res.on("data", (c) => chunks.push(c));
-      res.on("end", () => resolve7(Buffer.concat(chunks).toString("utf-8")));
+      res.on("end", () => resolve8(Buffer.concat(chunks).toString("utf-8")));
       res.on("error", reject);
     }).on("error", reject);
   });
 }
-function printHuman2(r) {
+function printHuman3(r) {
   const cli = 'node "$DW_CLI"';
   if (r.imagePath) console.log(`SVG: ${r.imagePath}`);
   else if (r.display) console.log(r.display.markdown + "\n");
@@ -8023,8 +8786,8 @@ Apply choice:`);
 }
 
 // src/commands/submit.ts
-var fs7 = __toESM(require("fs"));
-var path5 = __toESM(require("path"));
+var fs8 = __toESM(require("fs"));
+var path6 = __toESM(require("path"));
 function runSubmit(opts) {
   try {
     const result = withSessionLock(opts.session, () => doSubmit(opts));
@@ -8061,7 +8824,7 @@ function doSubmit(opts) {
   if (!attempt || attempt.nodeId !== state.vmState.currentNodeId || attempt.sealed || state.finished || state.vmState.status === "paused") {
     return { ok: false, errors: [`Attempt ${opts.attempt} is not active in session ${opts.session}`] };
   }
-  const artifacts = opts.artifact.map((a) => path5.resolve(a));
+  const artifacts = opts.artifact.map((a) => path6.resolve(a));
   const verificationCmds = opts.verify.map(parseVerifyFlag);
   const wf = parseWorkflowText(state.flowText);
   const node = wf.nodes.get(attempt.nodeId);
@@ -8087,7 +8850,7 @@ function doSubmit(opts) {
     errors.push(...coverageErrors(node, coverage));
     const missing = missingContextKeys(node.outputs, ctx);
     if (missing.length) errors.push(`Missing declared outputs for node ${node.id}: ${missing.join(", ")}`);
-    if (!artifacts.length || artifacts.some((a) => !fs7.existsSync(a))) errors.push("Existing artifacts are required");
+    if (!artifacts.length || artifacts.some((a) => !fs8.existsSync(a))) errors.push("Existing artifacts are required");
     if (!required?.length && !verificationCmds.length && !node.checks?.length) errors.push("At least one verification is required");
   }
   if (errors.length) return { ok: false, errors, verificationResults };
@@ -8127,8 +8890,8 @@ function parseVerifyFlag(raw) {
 }
 
 // src/commands/view.ts
-var fs8 = __toESM(require("fs"));
-var path6 = __toESM(require("path"));
+var fs9 = __toESM(require("fs"));
+var path7 = __toESM(require("path"));
 var os = __toESM(require("os"));
 var import_child_process2 = require("child_process");
 function runView(target, opts) {
@@ -8142,7 +8905,7 @@ function runView(target, opts) {
   }
 }
 function performView(target, opts) {
-  const looksLikeSession = /^[0-9a-f]{16}$/.test(target) && !fs8.existsSync(target);
+  const looksLikeSession = /^[0-9a-f]{16}$/.test(target) && !fs9.existsSync(target);
   let html;
   let reportPath;
   let display;
@@ -8151,7 +8914,7 @@ function performView(target, opts) {
       const state = readSession(target);
       const wf = parseWorkflowText(state.flowText);
       const display2 = deriveFlowDisplay(wf, state);
-      const dest = path6.resolve(opts.out ?? autoPath(target));
+      const dest = path7.resolve(opts.out ?? autoPath(target));
       writeReport(dest, renderSessionReport(state, wf, display2), [
         state.stateFile,
         ...state.execution.attempts.flatMap((a) => a.handoff?.artifacts ?? [])
@@ -8165,18 +8928,14 @@ function performView(target, opts) {
     reportPath = rendered.dest;
     display = rendered.display;
   } else {
-    const abs = path6.resolve(target);
-    if (!fs8.existsSync(abs)) {
-      console.error(`File not found: ${abs}`);
-      process.exit(1);
-    }
-    const text = fs8.readFileSync(abs, "utf-8");
-    const wf = parseWorkflowText(text);
+    const resolved = resolveWorkflowRef(target, { allowBareSessionId: false });
+    const wf = parseWorkflowText(resolved.flowText);
     display = deriveFlowDisplay(wf);
     html = renderStaticPreview(wf, display);
-    const dest = opts.out ?? autoPath(path6.basename(target, ".md") + "-preview");
-    reportPath = path6.resolve(dest);
-    writeReport(reportPath, html, [abs]);
+    const baseName = path7.basename(resolved.name ?? target, ".md").replace(/[^A-Za-z0-9._-]+/g, "-");
+    const dest = opts.out ?? autoPath(baseName + "-preview");
+    reportPath = path7.resolve(dest);
+    writeReport(reportPath, html, resolved.filePath ? [resolved.filePath] : []);
     if (!opts.json) console.log(`Flow preview: ${reportPath}`);
   }
   if (opts.open) openBrowser(reportPath);
@@ -8187,47 +8946,47 @@ function performView(target, opts) {
   }
 }
 function autoPath(base) {
-  const dir = path6.join(os.tmpdir(), "dynamic-workflow-reports");
-  if (!fs8.existsSync(dir)) fs8.mkdirSync(dir, { recursive: true });
-  return path6.join(dir, `${base}.html`);
+  const dir = path7.join(os.tmpdir(), "dynamic-workflow-reports");
+  if (!fs9.existsSync(dir)) fs9.mkdirSync(dir, { recursive: true });
+  return path7.join(dir, `${base}.html`);
 }
 function openBrowser(filePath) {
   const command = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer.exe" : "xdg-open";
   (0, import_child_process2.spawnSync)(command, [filePath], { stdio: "ignore", timeout: 5e3 });
 }
 function canonicalPath(value) {
-  const absolute = path6.resolve(value);
+  const absolute = path7.resolve(value);
   try {
-    return fs8.realpathSync(absolute);
+    return fs9.realpathSync(absolute);
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
-    const parent = path6.dirname(absolute);
-    return parent === absolute ? absolute : path6.join(canonicalPath(parent), path6.basename(absolute));
+    const parent = path7.dirname(absolute);
+    return parent === absolute ? absolute : path7.join(canonicalPath(parent), path7.basename(absolute));
   }
 }
 function writeReport(dest, html, protectedFiles) {
   const resolved = canonicalPath(dest);
   const stateDir = canonicalPath(sessionsDir());
-  const relative2 = path6.relative(stateDir, resolved);
-  if (relative2 === "" || !relative2.startsWith(".." + path6.sep) && relative2 !== ".." && !path6.isAbsolute(relative2)) {
+  const relative3 = path7.relative(stateDir, resolved);
+  if (relative3 === "" || !relative3.startsWith(".." + path7.sep) && relative3 !== ".." && !path7.isAbsolute(relative3)) {
     throw new Error("Report destination must be outside the session state directory");
   }
-  const destStat = fs8.existsSync(dest) ? fs8.statSync(dest) : void 0;
+  const destStat = fs9.existsSync(dest) ? fs9.statSync(dest) : void 0;
   for (const file of protectedFiles) {
     let sameInode = false;
-    if (destStat && fs8.existsSync(file)) {
-      const stat = fs8.statSync(file);
+    if (destStat && fs9.existsSync(file)) {
+      const stat = fs9.statSync(file);
       sameInode = destStat.dev === stat.dev && destStat.ino === stat.ino;
     }
     if (resolved === canonicalPath(file) || sameInode) throw new Error(`Report destination would overwrite a protected workflow, state or artifact: ${file}`);
   }
-  const tmpDir = fs8.mkdtempSync(path6.join(path6.dirname(dest), ".dw-report-"));
+  const tmpDir = fs9.mkdtempSync(path7.join(path7.dirname(dest), ".dw-report-"));
   try {
-    const tmp = path6.join(tmpDir, "report.html");
-    fs8.writeFileSync(tmp, html, "utf8");
-    fs8.renameSync(tmp, dest);
+    const tmp = path7.join(tmpDir, "report.html");
+    fs9.writeFileSync(tmp, html, "utf8");
+    fs9.renameSync(tmp, dest);
   } finally {
-    fs8.rmSync(tmpDir, { recursive: true, force: true });
+    fs9.rmSync(tmpDir, { recursive: true, force: true });
   }
 }
 function renderStaticPreview(wf, display) {
@@ -8459,19 +9218,20 @@ function esc(s) {
 }
 
 // src/commands/status.ts
-var fs9 = __toESM(require("fs"));
+var fs10 = __toESM(require("fs"));
 async function runStatus(target, opts) {
   try {
     let display;
     let workflow;
-    if (/^[0-9a-f]{16}$/.test(target) && !fs9.existsSync(target)) {
+    if (/^[0-9a-f]{16}$/.test(target) && !fs10.existsSync(target)) {
       ({ workflow, display } = withSessionLock(target, () => {
         const state = readSession(target);
         const workflow2 = parseWorkflowText(state.flowText);
         return { workflow: workflow2, display: deriveFlowDisplay(workflow2, state) };
       }));
     } else {
-      const text = fs9.readFileSync(target, "utf8");
+      const resolved = resolveWorkflowRef(target, { allowBareSessionId: false });
+      const text = resolved.flowText;
       const result = validate(text);
       if (!result.valid) throw new Error(`Workflow validation failed:
 ${result.errors.join("\n")}`);
@@ -8497,14 +9257,23 @@ program2.command("create").description("Generate a workflow-authoring prompt for
 program2.command("doctor").description("Validate workflow structure; generate a local workflowId if absent").argument("<file>", "path to the workflow .md file").option("--json", "emit JSON diagnostics").action((file, opts) => {
   runDoctor(file, opts);
 });
-program2.command("run").description("Start a workflow session or advance an existing one").argument("[file]", "workflow .md file or http(s) URL (new session only)").option("--session <id>", "session ID to advance").option("--choice <branch>", "apply a branch choice at a judge/human/pause gate").option("--reason <reason>", "reason for a branch choice").option("--budget <json>", "raise limits of a budget-paused session; requires --reason").option("--json", "emit JSON output").action(async (file, opts) => {
+program2.command("list").alias("ls").description("List saved workflows and deduplicated historical workflows for reuse").option("--source <kind>", "workflow source: all, saved, sessions, or dir").option("--dir <path>", "scan a directory for valid workflow .md files").option("--search <query>", "filter by ref, name, title, subject, or workflowId").option("--limit <n>", "limit number of listed workflows").option("--json", "emit JSON output").action((opts) => {
+  runList(opts);
+});
+program2.command("save").description("Save a workflow file or historical workflow into the reusable library").argument("<target>", "workflow .md file, workflowId, saved name, or session ID").option("--name <name>", "saved workflow name in ~/.dynamic-workflow/workflows").option("--description <text>", "when to reuse this workflow (stored in ## Task scope for AI discovery)").option("--tags <tags>", "comma-separated discovery tags (stored in ## Task scope)").option("--force", "overwrite an existing saved workflow with the same name").option("--json", "emit JSON output").action((target, opts) => {
+  runSave(target, opts);
+});
+program2.command("export").alias("show").description("Print or export a saved or historical workflow Markdown definition").argument("<target>", "saved workflow name, workflowId, session ID, or file path").option("--out <path>", "write workflow Markdown to a file instead of stdout").option("--force", "overwrite --out file if it already exists").option("--json", "emit JSON output").action((target, opts) => {
+  runExport(target, opts);
+});
+program2.command("run").description("Start a workflow session or advance an existing one").argument("[file]", "workflow .md file, URL, saved name, workflowId, or session:<id> (new session only)").option("--session <id>", "session ID to advance").option("--choice <branch>", "apply a branch choice at a judge/human/pause gate").option("--reason <reason>", "reason for a branch choice").option("--budget <json>", "raise limits of a budget-paused session; requires --reason").option("--json", "emit JSON output").action(async (file, opts) => {
   if (opts.session && file) {
     console.error("Provide either a workflow file or --session, not both");
     process.exit(1);
   }
   await runRun(file, opts);
 });
-program2.command("status").description("Print a read-only Mermaid status diagram for verbatim display").argument("<target>", "workflow .md file (before execution) or session ID").option("--image", "generate a standalone SVG status image").option("--json", "emit JSON with display.markdown and display.mermaid").action((target, opts) => runStatus(target, opts));
+program2.command("status").description("Print a read-only Mermaid status diagram for verbatim display").argument("<target>", "workflow .md file, saved name, workflowId, or session ID").option("--image", "generate a standalone SVG status image").option("--json", "emit JSON with display.markdown and display.mermaid").action((target, opts) => runStatus(target, opts));
 program2.command("submit").description("Deliver handoff + acceptance for an exec attempt (agent never edits JSON directly)").requiredOption("--session <id>", "session ID").requiredOption("--attempt <id>", "attempt ID from the run output").requiredOption("--summary <text>", "what was done").option("--artifact <path>", "absolute path to an output artifact (repeatable)", collect, []).option(
   "--verify <spec>",
   `verification command: "cmd:args_json[:opts_json]"  e.g. 'grep:["-c","## h2","/f.md"]:{"expected_min":1}'  (repeatable)`,
@@ -8517,7 +9286,7 @@ program2.command("submit").description("Deliver handoff + acceptance for an exec
   }
   runSubmit(opts);
 });
-program2.command("view").description("Generate an HTML flow preview or session report").argument("<target>", "workflow .md file or session ID").option("--out <path>", "write report to a specific path").option("--open", "open the report in the default browser").option("--json", "emit JSON output").action((target, opts) => {
+program2.command("view").description("Generate an HTML flow preview or session report").argument("<target>", "workflow .md file, saved name, workflowId, or session ID").option("--out <path>", "write report to a specific path").option("--open", "open the report in the default browser").option("--json", "emit JSON output").action((target, opts) => {
   runView(target, opts);
 });
 void program2.parseAsync(process.argv);

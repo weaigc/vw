@@ -1,6 +1,6 @@
 ---
 name: vw
-description: Plan and run staged tasks with explicit acceptance checks and evidence for each handoff. Use for verifiable multi-step execution, recovery after failed checks, or running an existing Dynamic Workflow Markdown definition.
+description: Plan and run staged tasks with explicit acceptance checks and evidence for each handoff. Automatically discovers and reuses matching saved or historical workflows before authoring new ones. Use for verifiable multi-step execution, repeatable workflows, recovery after failed checks, or running an existing Dynamic Workflow Markdown definition.
 ---
 
 # Verified Workflow
@@ -8,6 +8,38 @@ description: Plan and run staged tasks with explicit acceptance checks and evide
 Use a typed Mermaid flowchart to define the steps, the evidence each step must
 produce, and the checks required to advance. The bundled Dynamic Workflow CLI
 tracks execution and renders the current plan as SVG.
+
+## Find and reuse saved workflows first
+
+Before calling `create` or authoring a new workflow from scratch, check whether
+a suitable saved or historical workflow already exists:
+
+1. Run `node "$DW_CLI" list --json` (and optionally `--search "<keywords>"` or
+   `--source saved`). Saved workflows in `~/.dynamic-workflow/workflows` are
+   ranked first, followed by deduplicated historical workflows.
+2. Match the user's request against each entry's `title`, `description`, `tags`,
+   `subject`, and `stages`. Inspect promising candidates with
+   `node "$DW_CLI" show <ref>` if needed.
+3. Choose the cleanest reuse path and tell the user which workflow was matched:
+   - **Direct reuse**: If a saved or historical workflow already matches the
+     recurring task with the same scope and checks, run it directly with
+     `node "$DW_CLI" run <ref> --json`.
+   - **Adapt & reuse**: If an existing workflow has a strong structure, gates,
+     and acceptance checks but needs updated `## Task scope` (`originalRequest`,
+     `subject`, `targetRoot`) or parameters, export a copy via
+     `node "$DW_CLI" export <ref> --out <new-workflow.md>`, adapt it, validate
+     with `doctor`, and run it.
+   - **Author fresh**: Only run `create "<request>"` and write a new workflow
+     when no saved or historical workflow fits.
+
+When the user asks to save a workflow for reuse (or confirms keeping a
+repeatable workflow), save it with a concise `--description` (stating *when* to
+use it) and `--tags` so future tasks discover it automatically via `list`:
+
+```bash
+node "$DW_CLI" save <workflow.md|session-id> --name <slug> \
+  --description "When to reuse this workflow" --tags "tag1,tag2" --json
+```
 
 ## Choose a task route
 
@@ -181,13 +213,16 @@ node "$DW_CLI" <command>
 |---------|---------|
 | `create "<description>"` | Generate a workflow-authoring prompt |
 | `doctor <file.md>` | Validate structure; generate a local `workflowId` |
-| `status <file.md\|session-id>` | Print the program-generated Mermaid status diagram; read-only |
-| `run <file.md>` | Start a new session |
+| `list [options]` (alias `ls`) | List saved workflows (`~/.dynamic-workflow/workflows`) and deduplicated historical workflows |
+| `save <target> [--name <name>] [--description "..."] [--tags "a,b"]` | Save a workflow file or historical workflow into the reusable library with discovery metadata |
+| `export <target> [--out <path>]` (alias `show`) | Print or export a saved or historical workflow Markdown definition |
+| `status <target>` | Print the program-generated Mermaid status diagram for a file, saved name, `workflowId`, or session ID; read-only |
+| `run <target>` | Start a new session from a file, URL, saved name, `workflowId`, or `session:<id>` |
 | `run --session <id>` | Advance after submitting handoff + acceptance |
 | `run --session <id> --choice "<branch>"` | Apply a branch at a `judge` / `human` gate |
 | `run --session <id> --budget '<json>' --reason "..."` | Raise a paused visit budget after the user authorizes it |
 | `submit ...` | Deliver handoff + acceptance via CLI (agent never edits JSON directly) |
-| `view <file.md\|session-id>` | Generate HTML flow preview or full session report |
+| `view <target>` | Generate HTML flow preview (file, saved name, `workflowId`) or full session report (`session-id`) |
 
 ## Node types
 
@@ -476,8 +511,22 @@ Reports show the derived plan, declared check results and acceptance coverage; u
 - Missing parallel prompts and duplicate or empty gate branch labels
 - `:::end` / `:::start` class name collisions with Mermaid reserved keywords (warning; generated displays use safe aliases)
 
+## Reuse workflows
+
+Use `list` (alias `ls`) to discover reusable workflows before authoring a duplicate flow. It ranks saved templates from `~/.dynamic-workflow/workflows` (`DW_WORKFLOWS_DIR`) ahead of deduplicated historical workflows from `~/.dynamic-workflow/sessions`, returning `title`, `description`, `tags`, `subject`, and `stages` for matching. Supports `--source all|saved|sessions|dir`, `--dir <path>`, multi-keyword `--search "<query>"`, and `--limit <n>`.
+
+- Save a validated workflow file or historical session into the reusable library with discovery metadata:
+  `node "$DW_CLI" save <workflow.md|workflowId|session-id> --name <slug> --description "When to use" --tags "a,b" [--force] --json`
+- Run a saved or historical workflow directly as a fresh session:
+  `node "$DW_CLI" run <name|workflowId|session:<id>> --json`
+- Materialize a copy to customize `## Task scope` or parameters for a new task:
+  `node "$DW_CLI" export <name|workflowId|session-id> --out new-workflow.md`
+
+Bare 16-character hex session IDs are rejected by `run <target>` so advancing (`run --session <id>`) cannot be confused with starting a new run (`run session:<id>`).
+
 ## Environment variables
 
 | Variable | Effect |
 |----------|--------|
 | `DW_SESSIONS_DIR` | Override sessions directory (default `~/.dynamic-workflow/sessions`) |
+| `DW_WORKFLOWS_DIR` | Override saved workflow library directory (default `~/.dynamic-workflow/workflows`) |

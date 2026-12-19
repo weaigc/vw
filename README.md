@@ -32,7 +32,10 @@ node "$DW_CLI" --help
 node "$DW_CLI" create "你的任务描述" --json
 node "$DW_CLI" doctor workflow.md --json
 node "$DW_CLI" status workflow.md --json
-node "$DW_CLI" run workflow.md --json
+node "$DW_CLI" list --json
+node "$DW_CLI" save workflow.md --name my-flow --description "适用场景说明" --tags "tag1,tag2" --json
+node "$DW_CLI" export my-flow --out copy.md
+node "$DW_CLI" run my-flow --json
 ```
 
 `create` 生成用于编写工作流的提示词，之后由 agent 编写 Markdown 定义。`run` 输出当前节点的任务和 attempt ID；agent 完成任务后通过 `submit` 交付产物及验证命令，再继续推进。完整格式、并行、验收及暂停协议见 [SKILL.md](SKILL.md)。
@@ -75,12 +78,21 @@ node "$DW_CLI" run workflow.md --json
 - `run`、成功的 `submit` 和 `view --json` 返回统一的 `display`（`markdown`、`mermaid`、`legend`、`nodes`、`phase`），普通文本输出直接包含可展示的 Markdown。
 - 颜色和 emoji 由程序按执行记录生成，AI 不自行改写；区分失败、重试、暂停、停止、跳过和真正完成。HTML 报告复用相同 Mermaid。
 
+## 3.1.0 流程列出、自动发现与复用
+
+- `vw` skill 会在新建流程前主动引导 AI 先运行 `list --json` 检索已保存流程与历史流程，根据 `title`、`description`、`tags`、`subject` 与 `stages` 自动判断直接复用、导出微调复用或新建。
+- `list`（别名 `ls`）将 `~/.dynamic-workflow/workflows` 收藏模板置顶，并与 `~/.dynamic-workflow/sessions` 历史流程按 `workflowId` / `flowVersion` 去重合并，支持 `--source all|saved|sessions|dir`、`--dir <path>`、多关键词 `--search "<query>"`、`--limit <n>`。
+- `save <target> [--name <name>] [--description "..."] [--tags "a,b"] [--force]` 将校验通过的 `.md` 文件或历史会话保存到本地流程库，自动补全 `workflowId` 并可写入复用说明和标签（不修改原文件）。
+- `export <target> [--out <path>]`（别名 `show`）查看或导出工作流 Markdown 以便按新任务定制。
+- `run`、`status`、`view` 支持直接按已保存名称、`workflowId` 或 `session:<id>` 复用流程；裸 16 位 hex 会话 ID 在 `run` 中会明确提示区分 `--session <id>` 推进与 `session:<id>` 新开会话。
+
 ## 验证
 
 ```bash
 node tests/smoke.cjs
 node tests/features.cjs
 node tests/display.cjs
+node tests/library.cjs
 ```
 
 测试在临时目录执行，覆盖独立运行、验证失败、串行验收、分支、并行等待、失败暂停、恢复和停止，不使用你的正式会话目录。
@@ -89,7 +101,7 @@ node tests/display.cjs
 
 CLI 本身不需要网络。HTML 报告的图表从 jsDelivr 加载 Mermaid，显示图表需要网络。验证命令在本机执行，工作流仍需遵守用户授权的文件与外部操作范围。
 
-默认会话存储在 `~/.dynamic-workflow/sessions`，可通过 `DW_SESSIONS_DIR` 指定其他目录。
+默认会话存储在 `~/.dynamic-workflow/sessions`（可通过 `DW_SESSIONS_DIR` 指定），收藏工作流库存储在 `~/.dynamic-workflow/workflows`（可通过 `DW_WORKFLOWS_DIR` 指定）。
 
 许可证：[MIT](LICENSE)。内置依赖的版权说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
